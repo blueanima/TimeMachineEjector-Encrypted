@@ -26,7 +26,8 @@ Copyright (c) 2021 Wataru Nagasawa
 ## 使用前提
 
 1. 先在 Finder 中手动解锁一次加密备份卷，并勾选**「在我的钥匙串中记住密码」**；钥匙串条目为 generic password，`service` 与 `account` 均为卷 UUID，`description` 为 `Encrypted Volume Password`。
-2. 菜单栏选择「立即备份」，或保持自动备份由定时任务触发；结束后菜单显示「已卸载（可安全拔出）」时即可拔出磁盘。
+2. 首次使用时，在「系统设置 → 隐私与安全 → 完全磁盘访问权限」中为本 app 开启权限。否则 `diskutil apfs unlockVolume` 会被 macOS 隐私沙箱拦截，报错 `This operation is restricted by Sandbox ... (-69464)`。
+3. 菜单栏选择「立即备份」，或保持自动备份由定时任务触发；结束后菜单显示「已卸载（可安全拔出）」时即可拔出磁盘。
 
 ## 构建与测试
 
@@ -37,7 +38,7 @@ xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -con
 xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
 ```
 
-单元测试使用 mock 的 `diskutil` / `security` 输出，不接触真实磁盘或钥匙串；另有一项用 `/bin/cat` 验证 stdin 原始字节（含 NUL）不截断。
+单元测试使用 mock 的 `diskutil` / `security` 输出，不接触真实磁盘或钥匙串；另有一项用 `/bin/cat` 验证 stdin 原始字节（含 NUL）不截断。若本机 Xcode 的测试宿主连接挂起，可先 `xcodebuild ... build-for-testing`，再用 `xcrun xctest` 直接运行产出的 `.xctest` 包。
 
 ## 隐私说明
 
