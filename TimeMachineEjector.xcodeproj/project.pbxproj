@@ -12,13 +12,13 @@
 		5AA1C0DE0000000000000002 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000001 /* AppIcon.icon */; };
 		5A30BF6B270A08CC000A97E2 /* MainMenu.xib in Resources */ = {isa = PBXBuildFile; fileRef = 5A30BF69270A08CC000A97E2 /* MainMenu.xib */; };
 		5A30BF76270A08CC000A97E2 /* TimeMachineEjectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A30BF75270A08CC000A97E2 /* TimeMachineEjectorTests.swift */; };
+		5AA1C0DE0000000000000012 /* EncryptedVolumeMountTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000011 /* EncryptedVolumeMountTests.swift */; };
 		5A30BF80270A08CC000A97E2 /* TimeMachineEjectorUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A30BF7F270A08CC000A97E2 /* TimeMachineEjectorUITests.swift */; };
 		5A30BF82270A08CC000A97E2 /* TimeMachineEjectorUITestsLaunchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A30BF81270A08CC000A97E2 /* TimeMachineEjectorUITestsLaunchTests.swift */; };
 		5AA1C0DE0000000000000004 /* BackupMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000003 /* BackupMonitor.swift */; };
 		5AA1C0DE000000000000000A /* Command.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000009 /* Command.swift */; };
 		5AA1C0DE000000000000000C /* Disk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE000000000000000B /* Disk.swift */; };
 		5AA1C0DE000000000000000E /* BackupDiskStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE000000000000000D /* BackupDiskStatus.swift */; };
-		5AA1C0DE0000000000000008 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 5AA1C0DE0000000000000007 /* Sparkle */; };
 		5AC4DA7427149B2200B9F3B2 /* TimeMachine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AC4DA7327149B2200B9F3B2 /* TimeMachine.swift */; };
 		5AC4DA7627149E1200B9F3B2 /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AC4DA7527149E1200B9F3B2 /* Settings.swift */; };
 /* End PBXBuildFile section */
@@ -49,6 +49,7 @@
 		5A30BF6C270A08CC000A97E2 /* TimeMachineEjector.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = TimeMachineEjector.entitlements; sourceTree = "<group>"; };
 		5A30BF71270A08CC000A97E2 /* TimeMachineEjectorTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TimeMachineEjectorTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		5A30BF75270A08CC000A97E2 /* TimeMachineEjectorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeMachineEjectorTests.swift; sourceTree = "<group>"; };
+		5AA1C0DE0000000000000011 /* EncryptedVolumeMountTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EncryptedVolumeMountTests.swift; sourceTree = "<group>"; };
 		5A30BF7B270A08CC000A97E2 /* TimeMachineEjectorUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TimeMachineEjectorUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		5A30BF7F270A08CC000A97E2 /* TimeMachineEjectorUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeMachineEjectorUITests.swift; sourceTree = "<group>"; };
 		5A30BF81270A08CC000A97E2 /* TimeMachineEjectorUITestsLaunchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeMachineEjectorUITestsLaunchTests.swift; sourceTree = "<group>"; };
@@ -66,7 +67,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				5AA1C0DE0000000000000008 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -130,6 +130,7 @@
 			isa = PBXGroup;
 			children = (
 				5A30BF75270A08CC000A97E2 /* TimeMachineEjectorTests.swift */,
+				5AA1C0DE0000000000000011 /* EncryptedVolumeMountTests.swift */,
 			);
 			path = TimeMachineEjectorTests;
 			sourceTree = "<group>";
@@ -159,9 +160,6 @@
 			dependencies = (
 			);
 			name = TimeMachineEjector;
-			packageProductDependencies = (
-				5AA1C0DE0000000000000007 /* Sparkle */,
-			);
 			productName = TimeMachineEjector;
 			productReference = 5A30BF62270A08C9000A97E2 /* TimeMachineEjector.app */;
 			productType = "com.apple.product-type.application";
@@ -234,9 +232,6 @@
 				Base,
 			);
 			mainGroup = 5A30BF59270A08C9000A97E2;
-			packageReferences = (
-				5AA1C0DE0000000000000006 /* XCRemoteSwiftPackageReference "Sparkle" */,
-			);
 			productRefGroup = 5A30BF63270A08C9000A97E2 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -295,6 +290,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5A30BF76270A08CC000A97E2 /* TimeMachineEjectorTests.swift in Sources */,
+				5AA1C0DE0000000000000012 /* EncryptedVolumeMountTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -458,20 +454,23 @@
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 6;
-				DEVELOPMENT_TEAM = 49JCDB9D59;
+				DEVELOPMENT_TEAM = RM386Z2XCL;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = TimeMachineEjector/Info.plist;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				INFOPLIST_KEY_CFBundleDisplayName = "TimeMachineEjector Encrypted";
+				INFOPLIST_KEY_CFBundleName = "TimeMachineEjector Encrypted";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright (c) 2021 Wataru Nagasawa; modifications Copyright (c) 2026 blueanima";
 				INFOPLIST_KEY_NSMainNibFile = MainMenu;
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.wata.TimeMachineEjector;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blueanima.TimeMachineEjectorEncrypted;
+				PRODUCT_MODULE_NAME = TimeMachineEjector;
+				PRODUCT_NAME = "TimeMachineEjector Encrypted";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 			};
@@ -486,20 +485,23 @@
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 6;
-				DEVELOPMENT_TEAM = 49JCDB9D59;
+				DEVELOPMENT_TEAM = RM386Z2XCL;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = TimeMachineEjector/Info.plist;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				INFOPLIST_KEY_CFBundleDisplayName = "TimeMachineEjector Encrypted";
+				INFOPLIST_KEY_CFBundleName = "TimeMachineEjector Encrypted";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright (c) 2021 Wataru Nagasawa; modifications Copyright (c) 2026 blueanima";
 				INFOPLIST_KEY_NSMainNibFile = MainMenu;
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.wata.TimeMachineEjector;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blueanima.TimeMachineEjectorEncrypted;
+				PRODUCT_MODULE_NAME = TimeMachineEjector;
+				PRODUCT_NAME = "TimeMachineEjector Encrypted";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 			};
@@ -513,7 +515,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 6;
-				DEVELOPMENT_TEAM = 49JCDB9D59;
+				DEVELOPMENT_TEAM = RM386Z2XCL;
 				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -521,12 +523,12 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
-				MARKETING_VERSION = 1.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.wata.TimeMachineEjectorTests;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blueanima.TimeMachineEjectorEncryptedTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/TimeMachineEjector.app/Contents/MacOS/TimeMachineEjector";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/TimeMachineEjector Encrypted.app/Contents/MacOS/TimeMachineEjector Encrypted";
 			};
 			name = Debug;
 		};
@@ -538,7 +540,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 6;
-				DEVELOPMENT_TEAM = 49JCDB9D59;
+				DEVELOPMENT_TEAM = RM386Z2XCL;
 				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -546,12 +548,12 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
-				MARKETING_VERSION = 1.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.wata.TimeMachineEjectorTests;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blueanima.TimeMachineEjectorEncryptedTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/TimeMachineEjector.app/Contents/MacOS/TimeMachineEjector";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/TimeMachineEjector Encrypted.app/Contents/MacOS/TimeMachineEjector Encrypted";
 			};
 			name = Release;
 		};
@@ -562,15 +564,15 @@
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 6;
-				DEVELOPMENT_TEAM = 49JCDB9D59;
+				DEVELOPMENT_TEAM = RM386Z2XCL;
 				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 					"@loader_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.wata.TimeMachineEjectorUITests;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blueanima.TimeMachineEjectorEncryptedUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;
@@ -585,15 +587,15 @@
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 6;
-				DEVELOPMENT_TEAM = 49JCDB9D59;
+				DEVELOPMENT_TEAM = RM386Z2XCL;
 				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 					"@loader_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.wata.TimeMachineEjectorUITests;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blueanima.TimeMachineEjectorEncryptedUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;
@@ -642,24 +644,6 @@
 		};
 /* End XCConfigurationList section */
 
-/* Begin XCRemoteSwiftPackageReference section */
-		5AA1C0DE0000000000000006 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/sparkle-project/Sparkle";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 2.10.1;
-			};
-		};
-/* End XCRemoteSwiftPackageReference section */
-
-/* Begin XCSwiftPackageProductDependency section */
-		5AA1C0DE0000000000000007 /* Sparkle */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 5AA1C0DE0000000000000006 /* XCRemoteSwiftPackageReference "Sparkle" */;
-			productName = Sparkle;
-		};
-/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 5A30BF5A270A08C9000A97E2 /* Project object */;
 }

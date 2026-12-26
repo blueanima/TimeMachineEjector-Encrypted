@@ -103,56 +103,56 @@ final class TimeMachineEjectorTests: XCTestCase {
     func testNoDestination() {
         let status = BackupDiskStatus(destination: nil, status: idle, volume: mounted, didFailToEject: false)
         XCTAssertEqual(status, .noDestination)
-        XCTAssertEqual(status.title(destinationName: nil), "No Backup Disk")
+        XCTAssertEqual(status.title(destinationName: nil), "无备份磁盘")
         XCTAssertFalse(status.canStartBackup)
     }
 
     func testBackingUp() {
         let running = TimeMachine.Status(isRunning: true, percent: 0.49)
         let status = BackupDiskStatus(destination: destination, status: running, volume: mounted, didFailToEject: false)
-        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup: Backing Up… 49%")
+        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup：正在备份… 49%")
         XCTAssertFalse(status.canStartBackup)
     }
 
     func testBackingUpStartsAtZeroPercent() {
         let starting = TimeMachine.Status(isRunning: true, percent: -1)
         let status = BackupDiskStatus(destination: destination, status: starting, volume: mounted, didFailToEject: false)
-        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup: Backing Up… 0%")
+        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup：正在备份… 0%")
     }
 
     func testBackingUpKeepsLastProgressWithoutProgress() {
         let thinning = TimeMachine.Status(isRunning: true, percent: -1)
         let status = BackupDiskStatus(destination: destination, status: thinning, volume: mounted, didFailToEject: false, lastProgress: 100)
-        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup: Backing Up… 100%")
+        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup：正在备份… 100%")
     }
 
     func testStartingBackupWhileStillEjected() {
         let status = BackupDiskStatus(destination: destination, status: idle, volume: unmounted, didFailToEject: false, isStartingBackup: true)
-        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup: Starting Backup…")
+        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup：正在启动备份…")
         XCTAssertFalse(status.canStartBackup)
     }
 
     func testConnected() {
         let status = BackupDiskStatus(destination: destination, status: idle, volume: mounted, didFailToEject: false)
-        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup: Connected")
+        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup：已挂载")
         XCTAssertTrue(status.canStartBackup)
     }
 
     func testEjected() {
         let status = BackupDiskStatus(destination: destination, status: idle, volume: unmounted, didFailToEject: false)
-        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup: Ejected")
+        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup：已卸载（可安全拔出）")
         XCTAssertTrue(status.canStartBackup)
     }
 
     func testEjectFailed() {
         let status = BackupDiskStatus(destination: destination, status: idle, volume: mounted, didFailToEject: true)
-        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup: Couldn't Eject")
+        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup：卸载失败")
         XCTAssertTrue(status.canStartBackup)
     }
 
     func testNotConnected() {
         let status = BackupDiskStatus(destination: destination, status: idle, volume: nil, didFailToEject: false)
-        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup: Not Connected")
+        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup：未连接")
         XCTAssertFalse(status.canStartBackup)
     }
 
@@ -170,8 +170,8 @@ final class TimeMachineEjectorTests: XCTestCase {
     func testLatestBackupTitle() {
         let locale = Locale(identifier: "en_US_POSIX")
         let utc = TimeZone(identifier: "UTC")!
-        XCTAssertEqual(BackupDiskStatus.latestBackupTitle(Date(timeIntervalSince1970: 1_000_000), locale: locale, timeZone: utc), "Latest Backup: Jan 12, 1970 at 1:46\u{202F}PM")
-        XCTAssertTrue(BackupDiskStatus.latestBackupTitle(.now, locale: locale).hasPrefix("Latest Backup: Today"))
+        XCTAssertEqual(BackupDiskStatus.latestBackupTitle(Date(timeIntervalSince1970: 1_000_000), locale: locale, timeZone: utc), "最近备份：Jan 12, 1970 at 1:46\u{202F}PM")
+        XCTAssertTrue(BackupDiskStatus.latestBackupTitle(.now, locale: locale).hasPrefix("最近备份：Today"))
     }
 
     // MARK: - Schedule

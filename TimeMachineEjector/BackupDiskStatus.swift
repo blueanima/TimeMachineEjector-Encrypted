@@ -1,6 +1,6 @@
 //
 //  BackupDiskStatus.swift
-//  TimeMachineEjector
+//  TimeMachineEjector Encrypted
 //
 
 import Foundation
@@ -15,8 +15,8 @@ enum BackupDiskStatus: Equatable {
     case notConnected
 
     /// `volume` は宛先のボリュームの diskutil info。ディスクが見つからなければ nil。
-    /// `isStartingBackup` は Back Up Now かスケジュールでバックアップを始めてから backupd が Running になるまでの間。マウントと準備に数秒かかる。
-    /// `lastProgress` は直前に表示していた進捗。準備中やコピー後の片付けは backupd が進捗を出さないので、0% から始めてその値を保つ。
+    /// `isStartingBackup` は立即备份或定时备份开始后、backupd 进入 Running 之前的等待阶段。
+    /// `lastProgress` 是上一次显示的进度；准备中和清理阶段 backupd 不报进度，保持上一次的值。
     init(destination: TimeMachine.Destination?, status: TimeMachine.Status?, volume: Disk.Info?, didFailToEject: Bool, isStartingBackup: Bool = false, lastProgress: Int? = nil) {
         guard destination != nil else {
             self = .noDestination
@@ -50,7 +50,7 @@ enum BackupDiskStatus: Equatable {
         }
     }
 
-    /// 抜いてはいけない間。メニューバーのアイコンを切り替え、終わるまでメニューを閉じていても読み直す。
+    /// 不可拔出磁盘的阶段。菜单栏图标加 Time Machine 徽章，且备份期间持续刷新。
     var isBackupInProgress: Bool {
         switch self {
         case .startingBackup, .backingUp:
@@ -60,7 +60,7 @@ enum BackupDiskStatus: Equatable {
         }
     }
 
-    /// メニューバーのアイコン（SF Symbols）。形ごと変えると変化に気づきにくいので、普段も同じディスクにしておき、バックアップ中は Time Machine のバッジが付くことだけで見分けられるようにする。
+    /// 菜单栏图标（SF Symbols）。平时与备份中保持同一形状，仅以 Time Machine 徽章区分。
     var symbolName: String {
         isBackupInProgress ? "externaldrive.fill.badge.timemachine" : "externaldrive.fill"
     }
@@ -74,12 +74,12 @@ enum BackupDiskStatus: Equatable {
 
     func title(destinationName: String?) -> String {
         guard let destinationName, self != .noDestination else {
-            return "No Backup Disk"
+            return "无备份磁盘"
         }
-        return "\(destinationName): \(description)"
+        return "\(destinationName)：\(description)"
     }
 
-    /// Time Machine 自身のメニューと同じ書き方にする（今日・昨日は相対表記）。
+    /// 最近备份时间（今日/昨日使用相对表述）。
     static func latestBackupTitle(_ date: Date, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
         let formatter = DateFormatter()
         formatter.locale = locale
@@ -87,25 +87,38 @@ enum BackupDiskStatus: Equatable {
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
         formatter.doesRelativeDateFormatting = true
-        return "Latest Backup: \(formatter.string(from: date))"
+        return "最近备份：\(formatter.string(from: date))"
+    }
+
+    /// 加密卷的菜单状态文案；非加密卷返回 nil（菜单项隐藏）。
+    static func encryptionStatusTitle(for volume: Disk.Info?) -> String? {
+        guard
+            let volume,
+            volume.fileVault == true || volume.encryption == true
+        else {
+            return nil
+        }
+        let name = volume.volumeName ?? volume.volumeUUID ?? "备份卷"
+        let state = volume.isEncryptedLocked ? "已锁定" : "已解锁"
+        return "\(name)：已加密 · \(state)"
     }
 
     private var description: String {
         switch self {
         case .noDestination:
-            "No Backup Disk"
+            "无备份磁盘"
         case .startingBackup:
-            "Starting Backup…"
+            "正在启动备份…"
         case .backingUp(let progress):
-            "Backing Up… \(progress)%"
+            "正在备份… \(progress)%"
         case .connected:
-            "Connected"
+            "已挂载"
         case .ejected:
-            "Ejected"
+            "已卸载（可安全拔出）"
         case .ejectFailed:
-            "Couldn't Eject"
+            "卸载失败"
         case .notConnected:
-            "Not Connected"
+            "未连接"
         }
     }
 }

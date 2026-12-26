@@ -1,57 +1,48 @@
-# TimeMachineEjector
+# TimeMachineEjector Encrypted
 
-<img src="assets/icon.png" width="128" height="128" alt="TimeMachineEjector icon">
+[English summary](#english-summary)
 
-A simple Mac menu bar app that automatically ejects your Time Machine backup disk when a backup finishes.
+一款 macOS 菜单栏小工具：Time Machine 备份完成后自动卸载备份盘；下次备份时，若备份目标是**加密 APFS 卷**，会自动从登录钥匙串读取密码并解锁挂载，让「插入扩展坞 → 立即备份 → 自动卸载 → 安全拔出」形成闭环。
 
-If you leave an external backup disk connected, you have to remember to eject it before unplugging. TimeMachineEjector watches Time Machine and ejects the disk once the backup and its cleanup are done, so you can unplug it any time.
+新项目地址：`https://github.com/blueanima/TimeMachineEjector-Encrypted`
 
-**[Download the latest version](https://github.com/wata/TimeMachineEjector/releases/latest)** — signed and notarized, with automatic updates.
+## 来源与许可
 
-No more of this:
+本项目 fork 自 [wata/TimeMachineEjector](https://github.com/wata/TimeMachineEjector)（v1.1.0，commit `2b0d901`）。上游代码遵循 MIT License，原版权与署名完整保留：
 
-<img src="screenshots/disk-not-ejected.png" width="354" alt="Disk Not Ejected Properly notification">
-
-The disk stays connected while ejected. Scheduled backups keep running on Time Machine's own schedule: when a backup is due, TimeMachineEjector mounts the disk and starts it. You can also choose **Back Up Now** from the menu bar. Either way, the disk is ejected again when the backup finishes.
-
-![Screenshot 1](screenshots/screenshot-1.png)
-
-## Features
-
-- **Ejects after the backup is really done**: it waits until Time Machine reports it is no longer running, so the cleanup after the copy isn't cut short.
-- **Scheduled backups keep running**: Time Machine doesn't mount an ejected disk by itself, so TimeMachineEjector mounts it when a backup is due, following the frequency set in Time Machine settings. Nothing happens if automatic backups are off.
-- **Back Up Now from the menu bar**: mounts the ejected disk and starts a backup.
-- **Status at a glance**: the menu shows whether the disk is connected, ejected, or backing up, with progress, and when the latest backup was. The menu bar icon (a disk) gets a Time Machine badge while a backup is running, so you can tell when not to unplug the disk.
-- **Disable** it from the menu when you want to keep the disk mounted.
-- Launch at Login, and automatic updates.
-
-## Requirements
-
-macOS 13 or later.
-
-## Usage
-
-Download the latest pre-built application binary from Releases page and move it to `/Applications`. TimeMachineEjector checks for updates automatically, and you can also choose Check for Updates… from its menu.
-
-Or install it with [Homebrew](https://brew.sh):
-
-```sh
-brew install --cask wata/tap/timemachineejector
+```
+Copyright (c) 2021 Wataru Nagasawa
 ```
 
-Open it once and turn on Launch at Login from the menu bar icon. There is nothing else to set up; it works with the backup disk you already use in Time Machine.
+本 fork 的修改部分追加 `Copyright (c) 2026 blueanima`，许可条款见 [LICENSE](LICENSE)。已移除上游 Sparkle 自动更新与 `appcast.xml`，避免后续被上游版本覆盖。
 
-The disk is unmounted, not powered off, so it can be mounted again for the next backup. Other volumes on the same disk are unmounted too, just like ejecting it in Finder.
+## 新增能力
 
-### When can I unplug the disk?
+- **加密 APFS 卷自动解锁挂载**：`diskutil mount <卷 UUID>` 失败且卷处于 `Locked` 时，从登录钥匙串读取该卷的记住密码，把十六进制值解码为原始字节，经 `stdin` 传给 `diskutil apfs unlockVolume <卷 UUID> -stdinpassphrase`，成功后校验 `MountPoint` 非空。
+- **中文菜单与状态**：禁用自动卸载 / 立即备份 / 解锁并挂载备份卷 / 登录时启动 / 关于 / 退出；显示备份进度百分比、最近备份时间，以及加密卷的「已加密 · 已锁定 / 已解锁」状态（非加密卷不显示）。
+- **手动解锁**：菜单「解锁并挂载备份卷」仅解锁挂载，不启动备份；仅在卷已卸载且为加密锁定状态时可用。
+- **卸载侧保持上游行为**：备份真正结束后卸载整个物理盘，不弹出/断电，方便下一次备份重新挂载。
 
-Any time the menu shows **Ejected**. While the menu bar icon has a Time Machine badge, a backup is running, so wait until it shows Ejected.
+## 使用前提
 
-## Development
+1. 先在 Finder 中手动解锁一次加密备份卷，并勾选**「在我的钥匙串中记住密码」**；钥匙串条目为 generic password，`service` 与 `account` 均为卷 UUID，`description` 为 `Encrypted Volume Password`。
+2. 菜单栏选择「立即备份」，或保持自动备份由定时任务触发；结束后菜单显示「已卸载（可安全拔出）」时即可拔出磁盘。
 
-- `./scripts/install.sh` builds a Release build and replaces `/Applications/TimeMachineEjector.app` with it (`--no-launch` to skip launching).
-- `./scripts/release.sh <version> [--notes <file>]` bumps the version, builds a zip, updates `appcast.xml`, and publishes a GitHub Release. Use `--no-publish` to stop before committing.
+## 构建与测试
 
-## License
+需要 macOS 13 及以上、Xcode。当前 bundle id 为 `com.blueanima.TimeMachineEjectorEncrypted`，显示名 `TimeMachineEjector Encrypted`，版本 `1.0.0`。
 
-MIT
+```sh
+xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
+xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
+```
+
+单元测试使用 mock 的 `diskutil` / `security` 输出，不接触真实磁盘或钥匙串；另有一项用 `/bin/cat` 验证 stdin 原始字节（含 NUL）不截断。
+
+## 隐私说明
+
+密码、十六进制值和钥匙串输出**不会**出现在命令行参数或日志中；日志仅记录卷 UUID、命令状态码与可读错误文本。程序不改动备份数据，也不格式化磁盘。
+
+## English summary
+
+Fork of [wata/TimeMachineEjector](https://github.com/wata/TimeMachineEjector) (v1.1.0, commit `2b0d901`, MIT, Copyright (c) 2021 Wataru Nagasawa) with automatic unlock-and-mount support for encrypted APFS Time Machine volumes. Passphrases are read from the login keychain, hex-decoded to raw bytes, and piped to `diskutil apfs unlockVolume -stdinpassphrase`; no secrets are ever logged or passed on the command line. Chinese menu, encryption status, and a manual unlock item are included. Sparkle auto-updates have been removed.

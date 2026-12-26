@@ -1,6 +1,6 @@
 //
 //  Settings.swift
-//  TimeMachineEjector
+//  TimeMachineEjector Encrypted
 //
 //  Created by Wataru Nagasawa on 2021/10/12.
 //
@@ -10,6 +10,9 @@ import os
 import ServiceManagement
 
 enum Settings {
+    /// 上游 dev.wata.TimeMachineEjector 的偏好域，用于一次性迁移已缓存的卷 UUID。
+    static let legacyDomain = "dev.wata.TimeMachineEjector"
+
     static var isDisabled: Bool {
         get {
             UserDefaults.standard.bool(forKey: .isDisabled)
@@ -19,14 +22,39 @@ enum Settings {
         }
     }
 
-    /// アンマウント中や再起動後でもディスクを特定できるよう、マウント中に取った VolumeUUID を宛先 ID ごとに覚えておく。
+    /// 卸载中或重启后仍需按宛先 ID 找到卷 UUID，因此把挂载时取得的 UUID 缓存下来。
+    /// bundle id 改为 com.blueanima.TimeMachineEjectorEncrypted 后，首次运行时从上游域一次性迁移。
     static var volumeUUIDs: [String: String] {
         get {
-            UserDefaults.standard.dictionary(forKey: .volumeUUIDs) as? [String: String] ?? [:]
+            volumeUUIDs(from: .standard)
         }
         set {
             UserDefaults.standard.set(newValue, forKey: .volumeUUIDs)
         }
+    }
+
+    /// `defaults` 与 `legacyVolumeUUIDs` 可接受注入，便于单元测试在不触碰真实偏好域的前提下覆盖迁移分支。
+    static func volumeUUIDs(
+        from defaults: UserDefaults = .standard,
+        legacyDomain: String = Settings.legacyDomain,
+        legacyVolumeUUIDs: (() -> [String: String]?)? = nil
+    ) -> [String: String] {
+        let current = defaults.dictionary(forKey: .volumeUUIDs) as? [String: String] ?? [:]
+        if !current.isEmpty {
+            return current
+        }
+        guard !defaults.bool(forKey: .didMigrateLegacyVolumeUUIDs) else {
+            return [:]
+        }
+        defaults.set(true, forKey: .didMigrateLegacyVolumeUUIDs)
+        let legacy = legacyVolumeUUIDs?() ?? (defaults.persistentDomain(forName: legacyDomain)?[String.volumeUUIDs] as? [String: String])
+        guard let legacy, !legacy.isEmpty else {
+            return [:]
+        }
+        defaults.set(legacy, forKey: .volumeUUIDs)
+        // 只记录迁移条目数，不记录卷 UUID 或任何钥匙串/密码信息。
+        AppLogger.notice("Migrated \(legacy.count) volume UUID mapping(s) from previous bundle id")
+        return legacy
     }
 
     static var isLaunchAtLoginEnabled: Bool {
@@ -50,4 +78,5 @@ enum Settings {
 fileprivate extension String {
     static let isDisabled = "isDisabled"
     static let volumeUUIDs = "volumeUUIDs"
+    static let didMigrateLegacyVolumeUUIDs = "didMigrateLegacyVolumeUUIDs"
 }

@@ -4,11 +4,5 @@
 <dict>
 	<key>LSUIElement</key>
 	<true/>
-	<key>SUFeedURL</key>
-	<string>https://raw.githubusercontent.com/wata/TimeMachineEjector/main/appcast.xml</string>
-	<key>SUPublicEDKey</key>
-	<string>6lqM3ajTjsBpj2V+C+OyeiMYQcxlEDosh59Q09XPdNU=</string>
-	<key>SUEnableAutomaticChecks</key>
-	<true/>
 </dict>
 </plist>

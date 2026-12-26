@@ -1,28 +1,26 @@
 //
 //  AppDelegate.swift
-//  TimeMachineEjector
+//  TimeMachineEjector Encrypted
 //
 //  Created by Wataru Nagasawa on 2021/10/04.
 //
 
 import Cocoa
 import os
-import Sparkle
 
 @main
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    // backupd が始めなかったときに「Starting Backup…」のまま残らないよう、この時間で諦める
+    // backupd 未启动时避免「正在启动备份…」一直停留，超过该时间即放弃
     private static let backupStartTimeout: TimeInterval = 60
-    // メニューを開いたままでも進捗が止まって見えないよう、開いている間はこの間隔で読み直す
+    // 菜单打开期间按此间隔刷新，保证备份进度百分比实时更新
     private static let menuRefreshInterval: Duration = .seconds(1)
-    // 予定の時刻を数分過ぎても構わないので、diskutil や tmutil を頻繁に叩かない間隔にする
+    // 定时检查可容忍几分钟偏差，避免频繁调用 diskutil / tmutil
     private static let scheduleCheckInterval: Duration = .seconds(5 * 60)
-    // メニューを閉じていても、バックアップが終わったらアイコンを取り出しに戻せるよう、その間だけこの間隔で読み直す
+    // 菜单关闭时也在备份期间刷新，结束后及时把图标恢复为可拔出状态
     private static let backupRefreshInterval: Duration = .seconds(15)
 
     private let backupMonitor = BackupMonitor()
-    private let updaterController = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
     private lazy var statusItem: NSStatusItem = {
         let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = makeStatusImage()
@@ -34,14 +32,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.isHidden = true
         return item
     }()
+    private lazy var encryptionStatusItem: NSMenuItem = {
+        let item = makeMenuItem(title: "", selector: nil)
+        item.isHidden = true
+        return item
+    }()
+    private lazy var unlockItem = makeMenuItem(title: "解锁并挂载备份卷", selector: #selector(AppDelegate.unlockVolume(_:)))
     private var destination: TimeMachine.Destination?
+    private var currentVolume: Disk.Info?
     private var diskStatus = BackupDiskStatus.noDestination
     private var didFailToEject = false
-    // Back Up Now かスケジュールでバックアップを始めた時刻。backupd が Running になるまでの数秒、Ejected などのままに見えないよう「Starting Backup…」を出す
+    // 点「立即备份」或定时备份开始后、backupd 进入 Running 前的时刻
     private var backupRequestDate: Date?
     private var menuRefreshTask: Task<Void, Never>?
     private var backupRefreshTask: Task<Void, Never>?
-    // スケジュールでバックアップを始めようとした時刻。マウントや開始に失敗しても次の間隔まで繰り返さない
+    // 上一次尝试定时备份的时刻；挂载或启动失败后，下一次间隔前不再重试
     private var scheduledBackupAttemptDate: Date?
     private var scheduleTask: Task<Void, Never>?
     private var wakeObserver: NSObjectProtocol?
@@ -73,7 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func startSchedule() {
         stopSchedule()
-        // ユニットテストはこのアプリをホストにして起動するので、テストのたびに実機のディスクをマウントしてバックアップを始めないようにする
+        // 单元测试以本 app 为宿主启动，避免每次测试都挂载真实磁盘并触发备份
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
         scheduleTask = Task { [weak self] in
             var trigger = "launch"
@@ -84,7 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 trigger = "timer"
             }
         }
-        // スリープ中に予定の時刻を過ぎていることが多いので、次の確認を待たずに見る
+        // 睡眠期间可能已错过预定时刻，唤醒后立即检查一次
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { [weak self] in
                 guard let self else { return }
@@ -107,19 +112,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.delegate = self
         let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ""
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        menu.addItem(makeMenuItem(title: "Disable", selector: #selector(AppDelegate.toggleDisable(_:)), isOn: Settings.isDisabled))
+        menu.addItem(makeMenuItem(title: "禁用自动卸载", selector: #selector(AppDelegate.toggleDisable(_:)), isOn: Settings.isDisabled))
         menu.addItem(.separator())
-        menu.addItem(makeMenuItem(title: "Back Up Now", selector: #selector(AppDelegate.backUpNow(_:))))
-        // 無効になった Back Up Now と灰色の状態表示が見分けにくいので、状態表示を Back Up Now の説明として字下げして下に並べる
+        menu.addItem(makeMenuItem(title: "立即备份", selector: #selector(AppDelegate.backUpNow(_:))))
+        // 状态说明缩进排在「立即备份」下方，便于和禁用状态区分
         diskItem.indentationLevel = 2
         latestBackupItem.indentationLevel = 2
+        encryptionStatusItem.indentationLevel = 2
         menu.addItem(diskItem)
         menu.addItem(latestBackupItem)
+        menu.addItem(encryptionStatusItem)
         menu.addItem(.separator())
-        menu.addItem(makeMenuItem(title: "Launch at Login", selector: #selector(AppDelegate.toggleLaunchAtLogin(_:)), isOn: Settings.isLaunchAtLoginEnabled))
-        menu.addItem(makeMenuItem(title: "Check for Updates…", selector: #selector(SPUStandardUpdaterController.checkForUpdates(_:)), target: updaterController))
-        menu.addItem(makeMenuItem(title: "About \(name) \(version)", selector: #selector(AppDelegate.openGitHub(_:))))
-        menu.addItem(makeMenuItem(title: "Quit \(name)", selector: #selector(AppDelegate.quit(_:)), keyEquivalent: "q"))
+        menu.addItem(unlockItem)
+        menu.addItem(makeMenuItem(title: "登录时启动", selector: #selector(AppDelegate.toggleLaunchAtLogin(_:)), isOn: Settings.isLaunchAtLoginEnabled))
+        menu.addItem(makeMenuItem(title: "关于 \(name) \(version)", selector: #selector(AppDelegate.openGitHub(_:))))
+        menu.addItem(makeMenuItem(title: "退出 \(name)", selector: #selector(AppDelegate.quit(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
     }
 
@@ -136,7 +143,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let destination = await TimeMachine.currentDestination()
         let status = await TimeMachine.status()
         let volume = await volume(of: destination)
-        // マウントされていなければ失敗はもう解消している（手動で取り出した、抜いた等）
+        currentVolume = volume
+        // 未挂载时先前的卸载失败已解除（手动取出、拔线等）
         if volume?.isMounted != true {
             didFailToEject = false
         }
@@ -150,19 +158,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let latestBackupDate = destination.flatMap { TimeMachine.schedule(for: $0.id).lastBackupDate }
         latestBackupItem.title = latestBackupDate.map { BackupDiskStatus.latestBackupTitle($0) } ?? ""
         latestBackupItem.isHidden = latestBackupDate == nil
+        let encryptionTitle = BackupDiskStatus.encryptionStatusTitle(for: volume)
+        encryptionStatusItem.title = encryptionTitle ?? ""
+        encryptionStatusItem.isHidden = encryptionTitle == nil
         statusItem.button?.image = makeStatusImage()
         refreshUntilBackupFinishes()
-        // 開いているメニューの Back Up Now の有効/無効を、更新後の状態で検証し直す
+        // 重新校验已打开菜单中各菜单项的有效状态
         statusItem.menu?.update()
     }
 
-    /// SF Symbols はメニューバーの標準の大きさで描かれ、ライト/ダークにも追従する
+    /// SF Symbols 按菜单栏标准尺寸绘制，并自动跟随浅色/深色外观
     private func makeStatusImage() -> NSImage? {
-        NSImage(systemSymbolName: diskStatus.symbolName, accessibilityDescription: "TimeMachineEjector: \(diskStatus.title(destinationName: destination?.name))")
+        NSImage(systemSymbolName: diskStatus.symbolName, accessibilityDescription: "TimeMachineEjector Encrypted: \(diskStatus.title(destinationName: destination?.name))")
     }
 
-    /// 普段はメニューを開いたときやスケジュールの確認でしか読み直さないので、
-    /// バックアップ中だけはメニューを閉じていても読み直し、終わったらアイコンを戻す。
+    /// 平时仅在打开菜单或定时检查时刷新；备份期间即使菜单关闭也持续刷新，结束后停止。
     private func refreshUntilBackupFinishes() {
         guard diskStatus.isBackupInProgress, backupRefreshTask == nil else { return }
         backupRefreshTask = Task { [weak self] in
@@ -194,7 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func eject(_ path: String) async {
         guard !Settings.isDisabled else { return }
-        // アンマウントすると UUID が取れなくなるので、先に宛先の UUID を覚えさせておく
+        // 卸载后拿不到 UUID，先确保已记住
         await refresh()
         guard let volume = await Disk.info(for: path), volume.isMounted else {
             Logger.app.notice("\(path, privacy: .public) is already unmounted")
@@ -230,17 +240,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         await refresh()
     }
 
-    /// 取り出したディスクを Time Machine は自分でマウントしないので、スケジュールのバックアップが飛ばされ続ける。
-    /// Time Machine の設定の頻度で予定の時刻を過ぎたら、Back Up Now と同じようにマウントして始める。
-    /// 実機でスリープ復帰後に始まらない理由を後から `log show` で追えるよう、この経路は info/debug ではなく保存される notice で残す。
-    /// `trigger` は確認のきっかけ（launch / timer / wake）。
+    /// 已卸载的磁盘 Time Machine 不会自行挂载，因此按设定的频率在到点时先挂载再开始备份。
+    /// 为便于事后用 `log show` 追踪，这一路径保留 notice 级别日志。
     private func startScheduledBackupIfDue(trigger: String) async {
         guard !Settings.isDisabled else {
             Logger.app.notice("Scheduled backup check (\(trigger, privacy: .public)) skipped: disabled")
             return
         }
         await refresh()
-        // バックアップ中・開始待ち・未接続・マウント中（Time Machine が自分で始める）は対象外
+        // 备份中、启动中、未连接、已挂载（Time Machine 会自行开始）均跳过
         guard let destination, diskStatus == .ejected else {
             Logger.app.notice("Scheduled backup check (\(trigger, privacy: .public)) skipped: disk status is \(String(describing: self.diskStatus), privacy: .public)")
             return
@@ -256,8 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scheduledBackupAttemptDate = .now
         await startBackup(isAutomatic: true)
         Logger.app.notice("Scheduled backup requested. Disk status is \(String(describing: self.diskStatus), privacy: .public)")
-        // --auto では backupd が状況を見て始めないことがあり、そのままだと次のスケジュールまでマウントしたままになる。
-        // 開始を待つのと同じ時間だけ待って、始まっていなければ取り出し直す
+        // --auto 下 backupd 可能因条件不满足而不启动；等待同样时长后若仍空闲则重新卸载
         try? await Task.sleep(for: .seconds(Self.backupStartTimeout))
         await refresh()
         guard diskStatus == .connected, let mountPoint = self.destination?.mountPoint else {
@@ -282,13 +289,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// 手动解锁并挂载加密卷，不启动备份。复用 Disk.mount 的同一解锁路径。
+    @objc private func unlockVolume(_ sender: NSMenuItem) {
+        Task { [weak self] in
+            guard let self, let destination else { return }
+            guard let uuid = Settings.volumeUUIDs[destination.id] else { return }
+            _ = await Disk.mount(uuid)
+            await refresh()
+        }
+    }
+
     @objc private func toggleLaunchAtLogin(_ sender: NSMenuItem) {
         Settings.isLaunchAtLoginEnabled.toggle()
         sender.state = Settings.isLaunchAtLoginEnabled ? .on : .off
     }
 
     @objc private func openGitHub(_ sender: NSMenuItem) {
-        NSWorkspace.shared.open(URL(string: "https://github.com/wata/TimeMachineEjector")!)
+        NSWorkspace.shared.open(URL(string: "https://github.com/blueanima/TimeMachineEjector-Encrypted")!)
     }
 
     @objc private func quit(_ sender: NSMenuItem) {
@@ -316,9 +333,22 @@ extension AppDelegate: NSMenuDelegate {
 
 extension AppDelegate: NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        guard menuItem.action == #selector(AppDelegate.backUpNow(_:)) else {
+        switch menuItem.action {
+        case #selector(AppDelegate.backUpNow(_:)):
+            return diskStatus.canStartBackup
+        case #selector(AppDelegate.unlockVolume(_:)):
+            guard diskStatus == .ejected,
+                  let destination,
+                  let uuid = Settings.volumeUUIDs[destination.id],
+                  !uuid.isEmpty,
+                  uuid == currentVolume?.volumeUUID,
+                  currentVolume?.isEncryptedLocked == true
+            else {
+                return false
+            }
+            return true
+        default:
             return true
         }
-        return diskStatus.canStartBackup
     }
 }
