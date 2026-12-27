@@ -72,53 +72,61 @@ enum BackupDiskStatus: Equatable {
         return progress
     }
 
-    func title(destinationName: String?) -> String {
+    /// 菜单中显示的「名称：状态」。`language` 可显式传入，默认跟随应用内语言设置。
+    func title(destinationName: String?, language: ResolvedLanguage = L10n.currentLanguage) -> String {
+        let l10n = L10n(language: language)
         guard let destinationName, self != .noDestination else {
-            return "无备份磁盘"
+            return l10n.noBackupDisk
         }
-        return "\(destinationName)：\(description)"
+        return l10n.statusLine(name: destinationName, status: description(l10n))
     }
 
-    /// 最近备份时间（今日/昨日使用相对表述）。
-    static func latestBackupTitle(_ date: Date, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.timeZone = timeZone
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        formatter.doesRelativeDateFormatting = true
-        return "最近备份：\(formatter.string(from: date))"
+    /// 当前语言下的状态文案（不含卷名），用于状态栏图标的无障碍描述。
+    func statusText(language: ResolvedLanguage = L10n.currentLanguage) -> String {
+        description(L10n(language: language))
+    }
+
+    /// 最近备份时间（今日/昨日使用相对表述），日期 locale 跟随语言。
+    static func latestBackupTitle(
+        _ date: Date,
+        language: ResolvedLanguage = L10n.currentLanguage,
+        timeZone: TimeZone = .current
+    ) -> String {
+        L10n(language: language).latestBackup(date: date, timeZone: timeZone)
     }
 
     /// 加密卷的菜单状态文案；非加密卷返回 nil（菜单项隐藏）。
-    static func encryptionStatusTitle(for volume: Disk.Info?) -> String? {
+    static func encryptionStatusTitle(
+        for volume: Disk.Info?,
+        language: ResolvedLanguage = L10n.currentLanguage
+    ) -> String? {
+        let l10n = L10n(language: language)
         guard
             let volume,
             volume.fileVault == true || volume.encryption == true
         else {
             return nil
         }
-        let name = volume.volumeName ?? volume.volumeUUID ?? "备份卷"
-        let state = volume.isEncryptedLocked ? "已锁定" : "已解锁"
-        return "\(name)：已加密 · \(state)"
+        let name = volume.volumeName ?? volume.volumeUUID ?? l10n.backupVolumeFallbackName
+        return l10n.encryptionStatus(name: name, locked: volume.isEncryptedLocked)
     }
 
-    private var description: String {
+    private func description(_ l10n: L10n) -> String {
         switch self {
         case .noDestination:
-            "无备份磁盘"
+            l10n.noBackupDisk
         case .startingBackup:
-            "正在启动备份…"
+            l10n.startingBackup
         case .backingUp(let progress):
-            "正在备份… \(progress)%"
+            l10n.backingUp(progress: progress)
         case .connected:
-            "已挂载"
+            l10n.mounted
         case .ejected:
-            "已卸载（可安全拔出）"
+            l10n.ejected
         case .ejectFailed:
-            "卸载失败"
+            l10n.ejectFailed
         case .notConnected:
-            "未连接"
+            l10n.notConnected
         }
     }
 }

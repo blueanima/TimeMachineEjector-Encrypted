@@ -103,56 +103,56 @@ final class TimeMachineEjectorTests: XCTestCase {
     func testNoDestination() {
         let status = BackupDiskStatus(destination: nil, status: idle, volume: mounted, didFailToEject: false)
         XCTAssertEqual(status, .noDestination)
-        XCTAssertEqual(status.title(destinationName: nil), "无备份磁盘")
+        XCTAssertEqual(status.title(destinationName: nil, language: .zhHans), "无备份磁盘")
         XCTAssertFalse(status.canStartBackup)
     }
 
     func testBackingUp() {
         let running = TimeMachine.Status(isRunning: true, percent: 0.49)
         let status = BackupDiskStatus(destination: destination, status: running, volume: mounted, didFailToEject: false)
-        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup：正在备份… 49%")
+        XCTAssertEqual(status.title(destinationName: "Backup", language: .zhHans), "Backup：正在备份… 49%")
         XCTAssertFalse(status.canStartBackup)
     }
 
     func testBackingUpStartsAtZeroPercent() {
         let starting = TimeMachine.Status(isRunning: true, percent: -1)
         let status = BackupDiskStatus(destination: destination, status: starting, volume: mounted, didFailToEject: false)
-        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup：正在备份… 0%")
+        XCTAssertEqual(status.title(destinationName: "Backup", language: .zhHans), "Backup：正在备份… 0%")
     }
 
     func testBackingUpKeepsLastProgressWithoutProgress() {
         let thinning = TimeMachine.Status(isRunning: true, percent: -1)
         let status = BackupDiskStatus(destination: destination, status: thinning, volume: mounted, didFailToEject: false, lastProgress: 100)
-        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup：正在备份… 100%")
+        XCTAssertEqual(status.title(destinationName: "Backup", language: .zhHans), "Backup：正在备份… 100%")
     }
 
     func testStartingBackupWhileStillEjected() {
         let status = BackupDiskStatus(destination: destination, status: idle, volume: unmounted, didFailToEject: false, isStartingBackup: true)
-        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup：正在启动备份…")
+        XCTAssertEqual(status.title(destinationName: "Backup", language: .zhHans), "Backup：正在启动备份…")
         XCTAssertFalse(status.canStartBackup)
     }
 
     func testConnected() {
         let status = BackupDiskStatus(destination: destination, status: idle, volume: mounted, didFailToEject: false)
-        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup：已挂载")
+        XCTAssertEqual(status.title(destinationName: "Backup", language: .zhHans), "Backup：已挂载")
         XCTAssertTrue(status.canStartBackup)
     }
 
     func testEjected() {
         let status = BackupDiskStatus(destination: destination, status: idle, volume: unmounted, didFailToEject: false)
-        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup：已卸载（可安全拔出）")
+        XCTAssertEqual(status.title(destinationName: "Backup", language: .zhHans), "Backup：已卸载（可安全拔出）")
         XCTAssertTrue(status.canStartBackup)
     }
 
     func testEjectFailed() {
         let status = BackupDiskStatus(destination: destination, status: idle, volume: mounted, didFailToEject: true)
-        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup：卸载失败")
+        XCTAssertEqual(status.title(destinationName: "Backup", language: .zhHans), "Backup：卸载失败")
         XCTAssertTrue(status.canStartBackup)
     }
 
     func testNotConnected() {
         let status = BackupDiskStatus(destination: destination, status: idle, volume: nil, didFailToEject: false)
-        XCTAssertEqual(status.title(destinationName: "Backup"), "Backup：未连接")
+        XCTAssertEqual(status.title(destinationName: "Backup", language: .zhHans), "Backup：未连接")
         XCTAssertFalse(status.canStartBackup)
     }
 
@@ -168,10 +168,24 @@ final class TimeMachineEjectorTests: XCTestCase {
     }
 
     func testLatestBackupTitle() {
-        let locale = Locale(identifier: "en_US_POSIX")
         let utc = TimeZone(identifier: "UTC")!
-        XCTAssertEqual(BackupDiskStatus.latestBackupTitle(Date(timeIntervalSince1970: 1_000_000), locale: locale, timeZone: utc), "最近备份：Jan 12, 1970 at 1:46\u{202F}PM")
-        XCTAssertTrue(BackupDiskStatus.latestBackupTitle(.now, locale: locale).hasPrefix("最近备份：Today"))
+        let date = Date(timeIntervalSince1970: 1_000_000)
+        // 中文用 zh_CN 日期格式、全角冒号前缀
+        XCTAssertEqual(BackupDiskStatus.latestBackupTitle(date, language: .zhHans, timeZone: utc), "最近备份：1970年1月12日 13:46")
+        XCTAssertTrue(BackupDiskStatus.latestBackupTitle(.now, language: .zhHans).hasPrefix("最近备份：今天"))
+        // 英文用 en_US 日期格式、半角冒号前缀
+        XCTAssertEqual(BackupDiskStatus.latestBackupTitle(date, language: .english, timeZone: utc), "Latest backup: Jan 12, 1970 at 1:46\u{202F}PM")
+        XCTAssertTrue(BackupDiskStatus.latestBackupTitle(.now, language: .english).hasPrefix("Latest backup: Today"))
+    }
+
+    /// 同一状态在两套语言下的文案（英文断言见 LocalizationTests）。
+    func testStatusTitlesInEnglish() {
+        XCTAssertEqual(BackupDiskStatus.noDestination.title(destinationName: nil, language: .english), "No Backup Disk")
+        let running = TimeMachine.Status(isRunning: true, percent: 0.49)
+        let backingUp = BackupDiskStatus(destination: destination, status: running, volume: mounted, didFailToEject: false)
+        XCTAssertEqual(backingUp.title(destinationName: "Backup", language: .english), "Backup: Backing Up\u{2026} 49%")
+        let connected = BackupDiskStatus(destination: destination, status: idle, volume: mounted, didFailToEject: false)
+        XCTAssertEqual(connected.title(destinationName: "Backup", language: .english), "Backup: Mounted")
     }
 
     // MARK: - Schedule

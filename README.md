@@ -1,10 +1,170 @@
 # TimeMachineEjector Encrypted
 
-[English summary](#english-summary)
+[English](README.en.md) · [下载](#下载) · [常见问题](#常见问题) · [更新日志](#更新日志)
 
-一款 macOS 菜单栏小工具：Time Machine 备份完成后自动卸载备份盘；下次备份时，若备份目标是**加密 APFS 卷**，会自动从登录钥匙串读取密码并解锁挂载，让「插入扩展坞 → 立即备份 → 自动卸载 → 安全拔出」形成闭环。
+一款 macOS 菜单栏小工具：Time Machine 备份完成后自动卸载备份盘；下次备份时，如果备份目标是**加密 APFS 卷**，会自动从登录钥匙串读取密码完成解锁挂载，让「接上备份盘 → 自动解锁 → 备份 → 自动卸载 → 安全拔出」形成完整闭环，全程无需手动输入密码。
 
-新项目地址：`https://github.com/blueanima/TimeMachineEjector-Encrypted`
+> 本项目 fork 自 [wata/TimeMachineEjector](https://github.com/wata/TimeMachineEjector)（v1.1.0，MIT）。在保留其「备份完自动卸载」能力的基础上，新增加密卷自动解锁、中英文切换、完全磁盘访问权限检查与引导式说明。
+
+## 截图
+
+| 中文菜单 | English Menu |
+| --- | --- |
+| ![中文菜单](screenshots/menu-zh.png) | ![English menu](screenshots/menu-en.png) |
+
+启动时若未授予「完全磁盘访问权限」，会自动弹出三步指引窗口：
+
+| 未授权提示（中文） | Not Granted (English) |
+| --- | --- |
+| ![权限引导（中文）](screenshots/permission-window-zh.png) | ![Permission guide (English)](screenshots/permission-window-en.png) |
+
+授权完成后，窗口状态会自动变为「已授权」（绿色）：
+
+| 已授权（中文） | Granted (English) |
+| --- | --- |
+| ![已授权（中文）](screenshots/permission-window-granted-zh.png) | ![Granted (English)](screenshots/permission-window-granted-en.png) |
+
+## 功能
+
+- **加密 APFS 卷自动解锁挂载**：备份前若备份卷处于锁定（Locked）状态，自动从登录钥匙串读取该卷密码，通过 stdin 交给 `diskutil apfs unlockVolume`，成功后校验挂载点再开始备份。
+- **备份结束自动卸载**：备份真正结束后卸载整个物理盘（不弹出、不断电），方便下次备份重新挂载；卸载完成后菜单显示「已卸载（可安全拔出）」。
+- **手动解锁**：菜单「解锁并挂载备份卷」只解锁挂载、不启动备份；仅在卷已卸载且处于加密锁定状态时可用。
+- **状态一目了然**：菜单内显示备份状态与进度百分比（`正在备份… 42%`）、最近备份时间、加密卷状态（`DATA：已加密 · 已锁定`）。
+- **权限检查与指引式引导**：启动时检查「完全磁盘访问权限」，未授权时弹出窗口说明原因并提供三步操作指引，可一键打开系统设置的对应页面；授权后切回应用会自动刷新为「已授权」；菜单「权限检查…」可随时查看。
+- **中英文切换**：菜单「语言 / Language」可选「跟随系统 / 简体中文 / English」，所有菜单、状态、权限窗口文案与日期格式即时切换，并持久化保存。
+- **无自动更新**：已移除上游的 Sparkle 自动更新与 appcast，不会被上游版本覆盖。
+
+## 下载
+
+从 [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) 下载最新版本（当前 **v1.1.0**）：
+
+| 文件 | 说明 |
+| --- | --- |
+| [`TimeMachineEjector-Encrypted-v1.1.0.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.1.0/TimeMachineEjector-Encrypted-v1.1.0.dmg) | 推荐。打开后把应用拖入「应用程序」文件夹即可 |
+| [`TimeMachineEjector-Encrypted-v1.1.0.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.1.0/TimeMachineEjector-Encrypted-v1.1.0.zip) | 解压后得到 `TimeMachineEjector Encrypted.app` |
+
+系统要求：macOS 13 及以上（在 macOS 27.3 / Apple Silicon 上开发与实测）。
+
+> **关于首次打开被系统拦截**：安装包使用 Apple Development 证书签名、未做 Apple 公证。在其他 Mac 上首次打开时，macOS 可能提示「无法验证开发者」。请到「系统设置 → 隐私与安全性」点击「仍要打开」，或右键应用选择「打开」。应用运行需要「完全磁盘访问权限」，请按应用内的引导开启。
+
+## 安装与首次设置
+
+1. 打开 dmg，将 `TimeMachineEjector Encrypted.app` 拖入「应用程序」文件夹（或解压 zip 后把应用拖入）。
+2. 从「应用程序」启动应用，图标会出现在菜单栏（不显示 Dock 图标）。
+3. **授权完全磁盘访问权限**：若尚未授权，应用会自动弹出引导窗口。
+   - 点击「打开系统设置」，进入「隐私与安全性 → 完全磁盘访问权限」。
+   - 在列表中找到 `TimeMachineEjector Encrypted` 并打开右侧开关；如果列表里没有，点击 `+` 号，从「应用程序」中选择本应用后确认。
+   - 回到引导窗口，状态会自动变为「已授权」。若系统要求重新打开应用，请退出后再次启动。
+4. **准备加密备份卷的钥匙串密码**（只需一次）：
+   - 先在 Finder 中手动解锁一次加密的 Time Machine 备份卷，并勾选**「在我的钥匙串中记住密码」**。
+   - 钥匙串条目为 generic password：`service` 与 `account` 均为卷的 UUID，`description` 为 `Encrypted Volume Password`。
+5. 之后即可通过菜单「立即备份」发起备份，或保持自动备份由定时检查触发。
+
+## 使用
+
+菜单栏图标（外置磁盘符号；备份进行中带 Time Machine 徽章）包含：
+
+| 菜单项 | 说明 |
+| --- | --- |
+| 禁用自动卸载 | 勾选后不执行任何自动卸载与定时备份逻辑 |
+| 立即备份 | 备份卷已卸载时先解锁/挂载再启动备份 |
+| 状态行（缩进） | 如 `DATA：未连接`、`DATA：已卸载（可安全拔出）`、`DATA：正在备份… 42%`、`DATA：已挂载`、`DATA：卸载失败` |
+| 最近备份 | 如 `最近备份：今天 00:57`，日期格式跟随界面语言 |
+| 加密卷状态 | 如 `DATA：已加密 · 已锁定` / `DATA：已加密 · 已解锁`（非加密卷不显示） |
+| 解锁并挂载备份卷 | 仅解锁挂载，不启动备份；仅在卷已卸载且为加密锁定状态时可用 |
+| 登录时启动 | 开机登录后自动运行 |
+| 权限检查… | 随时打开权限引导窗口；未授权时显示为「权限检查…（未授权）」 |
+| 语言 ▸ | 跟随系统 / 简体中文 / English |
+| 关于 TimeMachineEjector Encrypted 1.1.0 | 打开项目 GitHub 页面 |
+| 退出 | 退出应用（⌘Q） |
+
+### 语言切换
+
+菜单「语言 / Language」→ 选择「跟随系统」「简体中文」或「English」。切换后菜单、状态行、权限引导窗口立即按新语言刷新；设置会保存，「跟随系统」会按系统首选语言自动选择中文或英文（首选语言以 `zh` 开头即中文，否则英文）。
+
+### 完全磁盘访问权限
+
+解锁加密卷时，`diskutil apfs unlockVolume` 需要「完全磁盘访问权限」。没有权限时 macOS 隐私沙箱会拒绝该操作（错误 `-69464`，`This operation is restricted by Sandbox`）。
+
+- 应用启动时会自动检测；未授权则弹出引导窗口，列出三步操作与「打开系统设置」按钮；从系统设置授权后切回应用，状态会自动刷新为「已授权」。
+- 引导窗口可勾选「不再自动提示」，之后仍可通过菜单「权限检查…」手动打开。
+- 若「立即备份」或手动解锁因沙箱限制失败，应用也会弹出权限引导窗口，避免误以为是密码错误。
+
+## 工作方式
+
+1. 备份前尝试 `diskutil mount <卷 UUID>`；若失败且 `diskutil info -plist` 显示卷为 `FileVault`/`Encryption` 且 `Locked`，进入解锁流程。
+2. 用 `security find-generic-password -s <卷 UUID> -a <卷 UUID> -w` 读取密码（失败时按卷名与 `Encrypted Volume Password` 描述回退查询）。
+3. 读取结果若为偶数长度十六进制文本，按十六进制解码为原始字节（保留 NUL 等任意字节）；否则按 UTF-8 原文使用。
+4. 通过 stdin 把原始字节传给 `diskutil apfs unlockVolume <卷 UUID> -stdinpassphrase`（不经过命令行参数，不落盘）。
+5. 重新读取卷信息确认 `MountPoint` 非空后才开始备份；备份结束后卸载整个物理盘，卷回到锁定状态。
+
+## 构建与测试
+
+需要 macOS 13 及以上、Xcode。bundle id 为 `com.blueanima.TimeMachineEjectorEncrypted`，显示名为 `TimeMachineEjector Encrypted`，版本 `1.1.0`。
+
+```sh
+# 构建
+xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
+
+# 运行单元测试（59 项：解析、状态与文案双语、加密卷解锁、权限三态、迁移与持久化）
+xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
+```
+
+单元测试使用 mock 的 `diskutil` / `security` 输出与注入的权限探测闭包，不接触真实磁盘、钥匙串或系统权限。
+
+若本机 Xcode 的测试宿主连接挂起，可先 `xcodebuild ... -scheme TimeMachineEjector -configuration Debug -derivedDataPath build build-for-testing`，再直接运行产出的测试包：
+
+```sh
+xcrun xctest "build/Build/Products/Debug/TimeMachineEjector Encrypted.app/Contents/PlugIns/TimeMachineEjectorTests.xctest"
+```
+
+（个别环境下需先把 app 内的 `TimeMachineEjector Encrypted.debug.dylib` 与 `__preview.dylib` 复制到 `.xctest/Contents/Frameworks/` 并重新 ad-hoc 签名。）
+
+### 脚本
+
+`scripts/` 下的脚本均支持 `--help`：
+
+- `./scripts/install.sh`：构建 Release 并替换 `/Applications/TimeMachineEjector Encrypted.app`（`--no-launch` 可只安装不启动）。
+- `./scripts/package.sh`：构建 Release 并在 `dist/` 生成可发布的 zip 与 dmg（`--skip-dmg` 可只生成 zip），同时校验签名与版本并打印 sha256。
+
+## 常见问题
+
+**解锁失败，错误 `-69464` / `This operation is restricted by Sandbox`？**
+缺少「完全磁盘访问权限」。通过菜单「权限检查…」按引导授权后重试；授权后仍失败时退出并重新启动应用。
+
+**菜单里没有显示加密状态，或「解锁并挂载备份卷」是灰色的？**
+加密卷状态只在备份卷已连接且为加密 APFS 卷时显示；手动解锁项只在卷已卸载且处于锁定状态时可用。卷未连接时状态行显示「未连接」。
+
+**点击「立即备份」后没有反应？**
+「立即备份」仅在备份卷已连接且处于「已挂载」「已卸载（可安全拔出）」或「卸载失败」状态时可用。若解锁失败，本次备份会中止；未授权时会弹出权限引导窗口，卷未连接时状态行显示「未连接」。
+
+**为什么需要先在 Finder 里「记住密码」？**
+应用不保存密码，也不弹密码输入框；它只读取登录钥匙串中由 Finder 写入的那条密码记录。
+
+**应用会修改我的备份数据或格式化磁盘吗？**
+不会。应用只执行挂载/解锁与卸载操作，并调用 `tmutil` 查看状态与启动备份。
+
+## 隐私
+
+- 密码与十六进制值不会出现在命令行参数、日志或任何文件中；日志只记录卷 UUID、命令状态码、错误文本与权限状态名。
+- 应用不联网上传任何数据（「关于」菜单仅打开项目 GitHub 页面）。
+- 应用不收集遥测，也不含自动更新组件。
+
+## 更新日志
+
+### v1.1.0 — 2026-12-27
+
+- 新增应用内中英文切换（跟随系统 / 简体中文 / English），菜单、状态、权限窗口与日期格式全部双语化并持久化。
+- 新增启动时「完全磁盘访问权限」检查与指引式引导窗口（三步说明、打开系统设置、重新检测、不再自动提示）；解锁被沙箱拒绝时联动提示；菜单新增「权限检查…」。
+- 新增打包脚本 `scripts/package.sh`，发布 zip 与 dmg 安装包。
+- 单元测试增至 59 项。
+
+### v1.0.0 — 2026-12-26
+
+- 基于 wata/TimeMachineEjector v1.1.0（MIT，commit `2b0d901`）创建 fork。
+- 新增加密 APFS 备份卷自动解锁挂载、手动解锁菜单项、加密卷状态、备份进度百分比、中文菜单与状态文案。
+- 新 bundle id `com.blueanima.TimeMachineEjectorEncrypted`，一次性迁移旧 `dev.wata.TimeMachineEjector` 的卷 UUID 缓存。
+- 移除 Sparkle 自动更新与 appcast。
 
 ## 来源与许可
 
@@ -14,36 +174,4 @@
 Copyright (c) 2021 Wataru Nagasawa
 ```
 
-本 fork 的修改部分追加 `Copyright (c) 2026 blueanima`，许可条款见 [LICENSE](LICENSE)。已移除上游 Sparkle 自动更新与 `appcast.xml`，避免后续被上游版本覆盖。
-
-## 新增能力
-
-- **加密 APFS 卷自动解锁挂载**：`diskutil mount <卷 UUID>` 失败且卷处于 `Locked` 时，从登录钥匙串读取该卷的记住密码，把十六进制值解码为原始字节，经 `stdin` 传给 `diskutil apfs unlockVolume <卷 UUID> -stdinpassphrase`，成功后校验 `MountPoint` 非空。
-- **中文菜单与状态**：禁用自动卸载 / 立即备份 / 解锁并挂载备份卷 / 登录时启动 / 关于 / 退出；显示备份进度百分比、最近备份时间，以及加密卷的「已加密 · 已锁定 / 已解锁」状态（非加密卷不显示）。
-- **手动解锁**：菜单「解锁并挂载备份卷」仅解锁挂载，不启动备份；仅在卷已卸载且为加密锁定状态时可用。
-- **卸载侧保持上游行为**：备份真正结束后卸载整个物理盘，不弹出/断电，方便下一次备份重新挂载。
-
-## 使用前提
-
-1. 先在 Finder 中手动解锁一次加密备份卷，并勾选**「在我的钥匙串中记住密码」**；钥匙串条目为 generic password，`service` 与 `account` 均为卷 UUID，`description` 为 `Encrypted Volume Password`。
-2. 首次使用时，在「系统设置 → 隐私与安全 → 完全磁盘访问权限」中为本 app 开启权限。否则 `diskutil apfs unlockVolume` 会被 macOS 隐私沙箱拦截，报错 `This operation is restricted by Sandbox ... (-69464)`。
-3. 菜单栏选择「立即备份」，或保持自动备份由定时任务触发；结束后菜单显示「已卸载（可安全拔出）」时即可拔出磁盘。
-
-## 构建与测试
-
-需要 macOS 13 及以上、Xcode。当前 bundle id 为 `com.blueanima.TimeMachineEjectorEncrypted`，显示名 `TimeMachineEjector Encrypted`，版本 `1.0.0`。
-
-```sh
-xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
-xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
-```
-
-单元测试使用 mock 的 `diskutil` / `security` 输出，不接触真实磁盘或钥匙串；另有一项用 `/bin/cat` 验证 stdin 原始字节（含 NUL）不截断。若本机 Xcode 的测试宿主连接挂起，可先 `xcodebuild ... build-for-testing`，再用 `xcrun xctest` 直接运行产出的 `.xctest` 包。
-
-## 隐私说明
-
-密码、十六进制值和钥匙串输出**不会**出现在命令行参数或日志中；日志仅记录卷 UUID、命令状态码与可读错误文本。程序不改动备份数据，也不格式化磁盘。
-
-## English summary
-
-Fork of [wata/TimeMachineEjector](https://github.com/wata/TimeMachineEjector) (v1.1.0, commit `2b0d901`, MIT, Copyright (c) 2021 Wataru Nagasawa) with automatic unlock-and-mount support for encrypted APFS Time Machine volumes. Passphrases are read from the login keychain, hex-decoded to raw bytes, and piped to `diskutil apfs unlockVolume -stdinpassphrase`; no secrets are ever logged or passed on the command line. Chinese menu, encryption status, and a manual unlock item are included. Sparkle auto-updates have been removed.
+本 fork 的修改部分追加 `Copyright (c) 2026 blueanima`，完整条款见 [LICENSE](LICENSE)。

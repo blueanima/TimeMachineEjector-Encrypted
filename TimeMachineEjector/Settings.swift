@@ -73,10 +73,40 @@ enum Settings {
             }
         }
     }
+
+    /// 应用内语言设置，默认跟随系统。
+    static var appLanguage: AppLanguage {
+        get {
+            AppLanguage.stored(in: .standard)
+        }
+        set {
+            AppLanguage.store(newValue, in: .standard)
+        }
+    }
+
+    /// 权限引导窗口的「不再自动提示」。
+    static var suppressFullDiskAccessPrompt: Bool {
+        get {
+            suppressFullDiskAccessPrompt(in: .standard)
+        }
+        set {
+            setSuppressFullDiskAccessPrompt(newValue, in: .standard)
+        }
+    }
+
+    /// `defaults` 可注入，便于单元测试使用独立 suite，不污染真实偏好域。
+    static func suppressFullDiskAccessPrompt(in defaults: UserDefaults) -> Bool {
+        defaults.bool(forKey: .suppressFullDiskAccessPrompt)
+    }
+
+    static func setSuppressFullDiskAccessPrompt(_ value: Bool, in defaults: UserDefaults) {
+        defaults.set(value, forKey: .suppressFullDiskAccessPrompt)
+    }
 }
 
 fileprivate extension String {
     static let isDisabled = "isDisabled"
     static let volumeUUIDs = "volumeUUIDs"
     static let didMigrateLegacyVolumeUUIDs = "didMigrateLegacyVolumeUUIDs"
+    static let suppressFullDiskAccessPrompt = "suppressFullDiskAccessPrompt"
 }

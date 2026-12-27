@@ -94,3 +94,6 @@ dist/
 
 # Local notes
 tasks/
+
+# 测试产物（xcrun xctest 覆盖率输出）
+*.profraw

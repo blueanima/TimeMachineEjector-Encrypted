@@ -116,6 +116,13 @@ enum Disk {
         }
         if !result.isSuccess {
             AppLogger.error("diskutil apfs unlockVolume \(volumeUUID) failed (\(result.exitStatus)): \(result.errorOutput)")
+            // 缺「完全磁盘访问权限」时系统会以隐私沙箱拒绝，需与密码错误区分开
+            if FullDiskAccess.isPermissionDeniedError(result.errorOutput) {
+                AppLogger.notice("Unlock blocked by privacy sandbox; Full Disk Access is probably missing")
+                await MainActor.run {
+                    NotificationCenter.default.post(name: .fullDiskAccessDeniedBySystem, object: nil)
+                }
+            }
             return false
         }
         // 解錠コマンドが成功しても、実際にマウントされるまで成功とみなさない。

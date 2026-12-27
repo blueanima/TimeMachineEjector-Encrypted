@@ -321,25 +321,27 @@ final class EncryptedVolumeMountTests: XCTestCase {
         let unmounted = Disk.Info(parentWholeDisk: "disk5", volumeUUID: Self.uuid, mountPoint: "", physicalStores: nil)
 
         let backingUp = BackupDiskStatus(destination: destination, status: running, volume: mounted, didFailToEject: false)
-        XCTAssertEqual(backingUp.title(destinationName: "DATA"), "DATA：正在备份… 49%")
+        XCTAssertEqual(backingUp.title(destinationName: "DATA", language: .zhHans), "DATA：正在备份… 49%")
         XCTAssertEqual(backingUp.progress, 49)
 
         let starting = BackupDiskStatus(destination: destination, status: idle, volume: unmounted, didFailToEject: false, isStartingBackup: true)
-        XCTAssertEqual(starting.title(destinationName: "DATA"), "DATA：正在启动备份…")
+        XCTAssertEqual(starting.title(destinationName: "DATA", language: .zhHans), "DATA：正在启动备份…")
 
         let ejected = BackupDiskStatus(destination: destination, status: idle, volume: unmounted, didFailToEject: false)
-        XCTAssertEqual(ejected.title(destinationName: "DATA"), "DATA：已卸载（可安全拔出）")
+        XCTAssertEqual(ejected.title(destinationName: "DATA", language: .zhHans), "DATA：已卸载（可安全拔出）")
 
         let connected = BackupDiskStatus(destination: destination, status: idle, volume: mounted, didFailToEject: false)
-        XCTAssertEqual(connected.title(destinationName: "DATA"), "DATA：已挂载")
+        XCTAssertEqual(connected.title(destinationName: "DATA", language: .zhHans), "DATA：已挂载")
 
         let failed = BackupDiskStatus(destination: destination, status: idle, volume: mounted, didFailToEject: true)
-        XCTAssertEqual(failed.title(destinationName: "DATA"), "DATA：卸载失败")
+        XCTAssertEqual(failed.title(destinationName: "DATA", language: .zhHans), "DATA：卸载失败")
 
-        XCTAssertEqual(BackupDiskStatus.noDestination.title(destinationName: nil), "无备份磁盘")
-        let locale = Locale(identifier: "en_US_POSIX")
+        XCTAssertEqual(BackupDiskStatus.noDestination.title(destinationName: nil, language: .zhHans), "无备份磁盘")
         let utc = TimeZone(identifier: "UTC")!
-        XCTAssertEqual(BackupDiskStatus.latestBackupTitle(Date(timeIntervalSince1970: 1_000_000), locale: locale, timeZone: utc), "最近备份：Jan 12, 1970 at 1:46\u{202F}PM")
+        XCTAssertEqual(
+            BackupDiskStatus.latestBackupTitle(Date(timeIntervalSince1970: 1_000_000), language: .zhHans, timeZone: utc),
+            "最近备份：1970年1月12日 13:46"
+        )
     }
 
     func testChineseEncryptedStatusTitle() {
@@ -365,10 +367,14 @@ final class EncryptedVolumeMountTests: XCTestCase {
         )
         let plain = Disk.Info(parentWholeDisk: "disk5", volumeUUID: Self.uuid, mountPoint: "/Volumes/DATA", physicalStores: nil)
 
-        XCTAssertEqual(BackupDiskStatus.encryptionStatusTitle(for: locked), "DATA：已加密 · 已锁定")
-        XCTAssertEqual(BackupDiskStatus.encryptionStatusTitle(for: unlocked), "DATA：已加密 · 已解锁")
-        XCTAssertNil(BackupDiskStatus.encryptionStatusTitle(for: plain))
-        XCTAssertNil(BackupDiskStatus.encryptionStatusTitle(for: nil))
+        XCTAssertEqual(BackupDiskStatus.encryptionStatusTitle(for: locked, language: .zhHans), "DATA：已加密 · 已锁定")
+        XCTAssertEqual(BackupDiskStatus.encryptionStatusTitle(for: unlocked, language: .zhHans), "DATA：已加密 · 已解锁")
+        XCTAssertEqual(BackupDiskStatus.encryptionStatusTitle(for: locked, language: .english), "DATA: Encrypted · Locked")
+        XCTAssertEqual(BackupDiskStatus.encryptionStatusTitle(for: unlocked, language: .english), "DATA: Encrypted · Unlocked")
+        XCTAssertNil(BackupDiskStatus.encryptionStatusTitle(for: plain, language: .zhHans))
+        XCTAssertNil(BackupDiskStatus.encryptionStatusTitle(for: plain, language: .english))
+        XCTAssertNil(BackupDiskStatus.encryptionStatusTitle(for: nil, language: .zhHans))
+        XCTAssertNil(BackupDiskStatus.encryptionStatusTitle(for: nil, language: .english))
     }
 
     // MARK: - bundle id 迁移
