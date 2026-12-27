@@ -84,35 +84,100 @@ enum Disk {
         }
         if !result.isSuccess {
             AppLogger.error("diskutil unmountDisk \(wholeDisk) failed (\(result.exitStatus)): \(result.errorOutput)")
+            return false
         }
-        return result.isSuccess
+        // 挂载状态已变化，失效 info/status/destinationinfo 缓存，下一次 refresh 读到最新状态。
+        Command.invalidateCache()
+        return true
     }
 
-    static func mount(_ volumeUUID: String) async -> Bool {
+    /// 挂载（或解锁并挂载）失败的细分类别，用于在界面上展示原因并引导修复。
+    enum MountFailure: Equatable {
+        case keychainEntryMissing
+        case keychainEntryUnreadable
+        case unlockFailed
+        case sandboxDenied
+        case mountFailed
+    }
+
+    /// 按口令解锁加密卷的结果（供密码补录窗口使用）。
+    enum PassphraseUnlockOutcome: Equatable {
+        case success
+        case incorrect
+        case permissionDenied
+        case failed
+    }
+
+    /// `volumeUUID` のボリュームをマウントする。暗号化 APFS ボリュームが Locked のときだけ解錠を試みる。
+    /// 返回 nil 表示成功；否则返回具体失败原因。
+    static func mountResult(_ volumeUUID: String) async -> MountFailure? {
         let mountResult = await Command.diskutil("mount", volumeUUID)
         if let mountResult {
             if mountResult.isSuccess {
-                return true
+                Command.invalidateCache()
+                return nil
             }
             AppLogger.error("diskutil mount \(volumeUUID) failed (\(mountResult.exitStatus)): \(mountResult.errorOutput)")
+        } else {
+            AppLogger.error("Couldn't run diskutil mount \(volumeUUID)")
         }
 
         // 暗号化 APFS ボリュームが Locked のときだけ解錠を試みる。それ以外の失敗は従来どおり。
         guard let info = await info(for: volumeUUID), info.isEncryptedLocked else {
-            return false
+            return .mountFailed
         }
         return await unlockAndMount(volumeUUID, info: info)
     }
 
+    /// 兼容 v1.1 的布尔接口。
+    static func mount(_ volumeUUID: String) async -> Bool {
+        await mountResult(volumeUUID) == nil
+    }
+
+    /// 用调用方提供的口令解锁并挂载卷；不读写钥匙串。日志只记状态码与错误文本，不含口令。
+    static func unlockWithPassphrase(_ volumeUUID: String, passphrase: Data) async -> PassphraseUnlockOutcome {
+        guard let result = await Command.diskutil(["apfs", "unlockVolume", volumeUUID, "-stdinpassphrase"], stdin: passphrase) else {
+            AppLogger.error("Couldn't run diskutil apfs unlockVolume for \(volumeUUID)")
+            return .failed
+        }
+        guard result.isSuccess else {
+            AppLogger.error("diskutil apfs unlockVolume \(volumeUUID) failed (\(result.exitStatus)): \(result.errorOutput)")
+            if FullDiskAccess.isPermissionDeniedError(result.errorOutput) {
+                AppLogger.notice("Unlock blocked by privacy sandbox; Full Disk Access is probably missing")
+                await MainActor.run {
+                    NotificationCenter.default.post(name: .fullDiskAccessDeniedBySystem, object: nil)
+                }
+                return .permissionDenied
+            }
+            return .incorrect
+        }
+        // 解锁成功后挂载状态已变化，失效缓存以保证下方 info 读取与下一次 refresh 拿到最新状态。
+        Command.invalidateCache()
+        guard let mountedInfo = await info(for: volumeUUID), mountedInfo.isMounted else {
+            AppLogger.error("Encrypted volume \(volumeUUID) was unlocked but has no mount point")
+            return .failed
+        }
+        AppLogger.notice("Unlocked encrypted volume \(volumeUUID) with provided passphrase at \(mountedInfo.mountPoint ?? "")")
+        return .success
+    }
+
     /// 钥匙串に保存されたパスフレーズを取り出し、stdin 経由で APFS ボリュームを解錠してマウントする。
-    private static func unlockAndMount(_ volumeUUID: String, info: Info) async -> Bool {
-        guard let passphrase = await EncryptedVolumeKeychain.passphrase(for: volumeUUID, volumeName: info.volumeName) else {
+    private static func unlockAndMount(_ volumeUUID: String, info: Info) async -> MountFailure? {
+        let lookup = await EncryptedVolumeKeychain.lookup(for: volumeUUID, volumeName: info.volumeName)
+        let passphrase: Data
+        switch lookup {
+        case .found(let data):
+            passphrase = data
+        case .missing:
             AppLogger.error("No keychain passphrase for encrypted volume \(volumeUUID); unlock skipped")
-            return false
+            return .keychainEntryMissing
+        case .unreadable:
+            AppLogger.error("Keychain entry for encrypted volume \(volumeUUID) is unreadable; unlock skipped")
+            return .keychainEntryUnreadable
         }
         guard let result = await Command.diskutil(["apfs", "unlockVolume", volumeUUID, "-stdinpassphrase"], stdin: passphrase) else {
             AppLogger.error("Couldn't run diskutil apfs unlockVolume for \(volumeUUID)")
-            return false
+            return .unlockFailed
         }
         if !result.isSuccess {
             AppLogger.error("diskutil apfs unlockVolume \(volumeUUID) failed (\(result.exitStatus)): \(result.errorOutput)")
@@ -122,46 +187,148 @@ enum Disk {
                 await MainActor.run {
                     NotificationCenter.default.post(name: .fullDiskAccessDeniedBySystem, object: nil)
                 }
+                return .sandboxDenied
             }
-            return false
+            return .unlockFailed
         }
+        // 解錠成功后挂载状态即将变化，失效缓存以保证下方 info 读取与下一次 refresh 拿到最新状态。
+        Command.invalidateCache()
         // 解錠コマンドが成功しても、実際にマウントされるまで成功とみなさない。
         guard let mountedInfo = await Self.info(for: volumeUUID), mountedInfo.isMounted else {
             AppLogger.error("Encrypted volume \(volumeUUID) was unlocked but has no mount point")
-            return false
+            return .mountFailed
         }
         AppLogger.notice("Unlocked and mounted encrypted volume \(volumeUUID) at \(mountedInfo.mountPoint ?? "")")
-        return true
+        return nil
     }
+
+    /// 解析 `diskutil list -plist <wholeDisk>` 输出，找出同一物理盘上其它已挂载卷名。
+    /// 排除 `excludingMountPoint` / `excludingVolumeName` 对应的卷；按出现顺序去重。
+    static func parseOtherMountedVolumes(
+        _ data: Data,
+        excludingMountPoint: String?,
+        excludingVolumeName: String?
+    ) -> [String] {
+        guard let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) else {
+            return []
+        }
+        var names: [String] = []
+        var seen = Set<String>()
+
+        func visit(_ object: Any) {
+            if let dictionary = object as? [String: Any] {
+                if let mountPoint = dictionary["MountPoint"] as? String, !mountPoint.isEmpty {
+                    let rawName = (dictionary["VolumeName"] as? String)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let name = rawName.isEmpty
+                        ? URL(fileURLWithPath: mountPoint).lastPathComponent
+                        : rawName
+                    let excludedByMountPoint = excludingMountPoint.map { $0 == mountPoint } ?? false
+                    let excludedByName = excludingVolumeName.map { !$0.isEmpty && ($0 == rawName || $0 == name) } ?? false
+                    if !excludedByMountPoint, !excludedByName, !name.isEmpty, !seen.contains(name) {
+                        seen.insert(name)
+                        names.append(name)
+                    }
+                }
+                for (_, value) in dictionary {
+                    visit(value)
+                }
+            } else if let array = object as? [Any] {
+                for item in array {
+                    visit(item)
+                }
+            }
+        }
+
+        visit(plist)
+        return names
+    }
+
+    /// 查询同一物理盘上其它已挂载卷（用于卸载失败时提示占用的卷名）。
+    static func otherMountedVolumes(
+        onPhysicalDisk wholeDisk: String,
+        excludingMountPoint: String?,
+        excludingVolumeName: String?
+    ) async -> [String] {
+        guard let result = await Command.diskutil(["list", "-plist", wholeDisk]) else {
+            AppLogger.error("Couldn't run diskutil list -plist \(wholeDisk)")
+            return []
+        }
+        guard result.isSuccess else {
+            AppLogger.error("diskutil list -plist \(wholeDisk) failed (\(result.exitStatus)): \(result.errorOutput)")
+            return []
+        }
+        return parseOtherMountedVolumes(
+            result.output,
+            excludingMountPoint: excludingMountPoint,
+            excludingVolumeName: excludingVolumeName
+        )
+    }
+}
+
+/// 顶层别名：便于调用方直接使用 `DiskMountFailure` / `PassphraseUnlockOutcome`。
+typealias DiskMountFailure = Disk.MountFailure
+typealias PassphraseUnlockOutcome = Disk.PassphraseUnlockOutcome
+
+/// 钥匙串查询结果三态：找到并解码成功 / 没有条目 / 有条目或命令失败导致不可读。
+enum KeychainLookup: Equatable {
+    case found(Data)
+    case missing
+    case unreadable
 }
 
 /// 暗号化 APFS ボリュームのパスフレーズをログイン钥匙串から読み出す。
 /// パスフレーズ本体はログに出さず、復号後のバイト列だけを呼び出し元へ返す。
 enum EncryptedVolumeKeychain {
+    /// 查询并解码（兼容旧接口）。
     static func passphrase(for volumeUUID: String, volumeName: String?) async -> Data? {
+        if case .found(let data) = await lookup(for: volumeUUID, volumeName: volumeName) {
+            return data
+        }
+        return nil
+    }
+
+    /// 查询登录钥匙串。`security find-generic-password` 退出码 44 视为 missing；
+    /// 有条目但输出为空/解码失败或其它非 0 退出码视为 unreadable。
+    static func lookup(for volumeUUID: String, volumeName: String?) async -> KeychainLookup {
         var queries: [[String]] = [
             ["find-generic-password", "-s", volumeUUID, "-a", volumeUUID, "-w"]
         ]
         if let volumeName, !volumeName.isEmpty {
             queries.append(["find-generic-password", "-l", volumeName, "-D", "Encrypted Volume Password", "-w"])
         }
+        var sawUnreadable = false
         for arguments in queries {
-            guard let result = await Command.security(arguments) else { continue }
+            guard let result = await Command.security(arguments) else {
+                AppLogger.notice("Couldn't run keychain lookup for encrypted volume \(volumeUUID)")
+                sawUnreadable = true
+                continue
+            }
             // ステータスコードと有無だけを扱い、出力内容はログに残さない。
             guard result.isSuccess else {
                 AppLogger.notice("Keychain lookup for encrypted volume \(volumeUUID) returned \(result.exitStatus)")
+                if result.exitStatus != 44 {
+                    sawUnreadable = true
+                }
                 continue
             }
             let stored = String(decoding: result.output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !stored.isEmpty else {
                 AppLogger.error("Empty keychain entry for encrypted volume \(volumeUUID)")
+                sawUnreadable = true
                 continue
             }
             if let decoded = decodePassphrase(stored) {
-                return decoded
+                return .found(decoded)
             }
+            sawUnreadable = true
         }
-        return nil
+        return sawUnreadable ? .unreadable : .missing
+    }
+
+    /// 把原始字节编码为小写两位十六进制（NUL 字节保留为 `00`）。
+    static func hexEncode(_ data: Data) -> String {
+        data.map { String(format: "%02x", $0) }.joined()
     }
 
     /// 钥匙串に保存された 16 進文字列を生バイトへ戻す。

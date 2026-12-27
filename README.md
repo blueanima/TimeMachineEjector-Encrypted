@@ -4,13 +4,19 @@
 
 一款 macOS 菜单栏小工具：Time Machine 备份完成后自动卸载备份盘；下次备份时，如果备份目标是**加密 APFS 卷**，会自动从登录钥匙串读取密码完成解锁挂载，让「接上备份盘 → 自动解锁 → 备份 → 自动卸载 → 安全拔出」形成完整闭环，全程无需手动输入密码。
 
-> 本项目 fork 自 [wata/TimeMachineEjector](https://github.com/wata/TimeMachineEjector)（v1.1.0，MIT）。在保留其「备份完自动卸载」能力的基础上，新增加密卷自动解锁、中英文切换、完全磁盘访问权限检查与引导式说明。
+> 本项目 fork 自 [wata/TimeMachineEjector](https://github.com/wata/TimeMachineEjector)（v1.1.0，MIT）。在保留其「备份完自动卸载」能力的基础上，新增加密卷自动解锁、中英文切换、完全磁盘访问权限检查与引导式说明、失败原因引导、首次自检、系统通知、多备份盘支持、URL scheme 与命令行入口。
 
 ## 截图
 
 | 中文菜单 | English Menu |
 | --- | --- |
 | ![中文菜单](screenshots/menu-zh.png) | ![English menu](screenshots/menu-en.png) |
+
+菜单「运行自检…」会逐项检查配置是否就绪（完全磁盘访问权限、备份目的地、卷 UUID、钥匙串密码、解锁能力、登录启动、自动备份）：
+
+| 运行自检（中文） | Run Self-Check (English) |
+| --- | --- |
+| ![自检（中文）](screenshots/selfcheck-zh.png) | ![Self-check (English)](screenshots/selfcheck-en.png) |
 
 启动时若未授予「完全磁盘访问权限」，会自动弹出三步指引窗口：
 
@@ -31,17 +37,25 @@
 - **手动解锁**：菜单「解锁并挂载备份卷」只解锁挂载、不启动备份；仅在卷已卸载且处于加密锁定状态时可用。
 - **状态一目了然**：菜单内显示备份状态与进度百分比（`正在备份… 42%`）、最近备份时间、加密卷状态（`DATA：已加密 · 已锁定`）。
 - **权限检查与指引式引导**：启动时检查「完全磁盘访问权限」，未授权时弹出窗口说明原因并提供三步操作指引，可一键打开系统设置的对应页面；授权后切回应用会自动刷新为「已授权」；菜单「权限检查…」可随时查看。
-- **中英文切换**：菜单「语言 / Language」可选「跟随系统 / 简体中文 / English」，所有菜单、状态、权限窗口文案与日期格式即时切换，并持久化保存。
+- **失败原因可见**：解锁/挂载/卸载失败时，菜单显示具体原因（如「找不到钥匙串密码」「被系统隐私沙箱拦截」「磁盘上其它卷正在使用」），点击弹出引导窗口给出处理步骤与一键操作。
+- **首次自检**：菜单「运行自检…」逐项检查配置是否就绪，失败项给出明确指引；也用于快速排查「我装了但没自动跑」的问题。
+- **钥匙串密码补录**：当钥匙串里没有备份卷密码时，弹出安全输入框，输入一次、验证通过后自动写入登录钥匙串，之后自动备份无需再输入。
+- **系统通知**：备份完成、备份失败、备份超期时发本地通知（可开关），点击通知直达对应引导。
+- **备份进度与异常角标**：菜单栏图标旁显示备份进度百分比（`42%`），异常或备份超期时显示警示角标。
+- **多备份盘支持**：多个 Time Machine 备份目的地时，菜单「其他备份卷」列出各自状态与手动解锁入口（自动备份仍作用于当前主目的地）。
+- **中英文切换**：菜单「语言 / Language」可选「跟随系统 / 简体中文 / English」，所有菜单、状态、窗口文案与日期格式即时切换，并持久化保存。
+- **URL scheme 与命令行**：支持 `tmejector://backup|unlock|eject|status|selfcheck` 与 `--cli` 命令行入口，便于脚本化与快捷指令集成。
+- **更新检查**：可选「启动时检查更新」（默认关闭）或手动「检查更新…」，直接查询 GitHub Releases，无第三方依赖。
 - **无自动更新**：已移除上游的 Sparkle 自动更新与 appcast，不会被上游版本覆盖。
 
 ## 下载
 
-从 [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) 下载最新版本（当前 **v1.1.0**）：
+从 [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) 下载最新版本（当前 **v1.2.0**）：
 
 | 文件 | 说明 |
 | --- | --- |
-| [`TimeMachineEjector-Encrypted-v1.1.0.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.1.0/TimeMachineEjector-Encrypted-v1.1.0.dmg) | 推荐。打开后把应用拖入「应用程序」文件夹即可 |
-| [`TimeMachineEjector-Encrypted-v1.1.0.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.1.0/TimeMachineEjector-Encrypted-v1.1.0.zip) | 解压后得到 `TimeMachineEjector Encrypted.app` |
+| [`TimeMachineEjector-Encrypted-v1.2.0.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.2.0/TimeMachineEjector-Encrypted-v1.2.0.dmg) | 推荐。打开后把应用拖入「应用程序」文件夹即可 |
+| [`TimeMachineEjector-Encrypted-v1.2.0.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.2.0/TimeMachineEjector-Encrypted-v1.2.0.zip) | 解压后得到 `TimeMachineEjector Encrypted.app` |
 
 系统要求：macOS 13 及以上（在 macOS 27.3 / Apple Silicon 上开发与实测）。
 
@@ -67,15 +81,26 @@
 | 菜单项 | 说明 |
 | --- | --- |
 | 禁用自动卸载 | 勾选后不执行任何自动卸载与定时备份逻辑 |
+| 备份后保持挂载 | 勾选后备份完成不自动卸载，便于临时拷贝文件 |
 | 立即备份 | 备份卷已卸载时先解锁/挂载再启动备份 |
 | 状态行（缩进） | 如 `DATA：未连接`、`DATA：已卸载（可安全拔出）`、`DATA：正在备份… 42%`、`DATA：已挂载`、`DATA：卸载失败` |
 | 最近备份 | 如 `最近备份：今天 00:57`，日期格式跟随界面语言 |
+| 备份超期提醒 | 超过 7 天（或 2 个备份间隔）未备份时高亮提示 |
 | 加密卷状态 | 如 `DATA：已加密 · 已锁定` / `DATA：已加密 · 已解锁`（非加密卷不显示） |
+| 上次失败 | 显示最近一次失败原因，点击弹出引导窗口 |
 | 解锁并挂载备份卷 | 仅解锁挂载，不启动备份；仅在卷已卸载且为加密锁定状态时可用 |
+| 输入卷密码… | 钥匙串缺密码时手动输入一次并保存到钥匙串 |
+| 立即卸载 | 手动卸载备份盘（仅在已挂载且非备份中时可用） |
+| 其他备份卷 ▸ | 多个目的地时列出各卷状态与手动解锁 |
 | 登录时启动 | 开机登录后自动运行 |
+| 系统通知 | 开关备份完成/失败/超期通知 |
 | 权限检查… | 随时打开权限引导窗口；未授权时显示为「权限检查…（未授权）」 |
+| 运行自检… | 逐项检查配置是否就绪 |
+| 复制诊断信息 | 复制脱敏后的诊断信息（版本/系统/状态/日志）到剪贴板 |
 | 语言 ▸ | 跟随系统 / 简体中文 / English |
-| 关于 TimeMachineEjector Encrypted 1.1.0 | 打开项目 GitHub 页面 |
+| 检查更新… | 手动检查 GitHub 是否有新版本 |
+| 启动时检查更新 | 勾选后启动时自动检查（默认关闭） |
+| 关于 TimeMachineEjector Encrypted 1.2.0 | 打开项目 GitHub 页面 |
 | 退出 | 退出应用（⌘Q） |
 
 ### 语言切换
@@ -90,6 +115,31 @@
 - 引导窗口可勾选「不再自动提示」，之后仍可通过菜单「权限检查…」手动打开。
 - 若「立即备份」或手动解锁因沙箱限制失败，应用也会弹出权限引导窗口，避免误以为是密码错误。
 
+### URL scheme 与命令行
+
+安装后可通过 URL scheme 触发操作（首次安装后需由系统 LaunchServices 注册，直接从 Finder 打开一次应用即可）：
+
+```
+open "tmejector://backup"      # 立即备份
+open "tmejector://unlock"      # 解锁并挂载备份卷
+open "tmejector://eject"       # 立即卸载
+open "tmejector://status"      # 复制诊断信息
+open "tmejector://selfcheck"   # 运行自检
+```
+
+也可通过可执行文件以 `--cli` 运行（不会显示菜单、不弹窗、不发通知）：
+
+```sh
+"/Applications/TimeMachineEjector Encrypted.app/Contents/MacOS/TimeMachineEjector Encrypted" --cli status
+"/Applications/TimeMachineEjector Encrypted.app/Contents/MacOS/TimeMachineEjector Encrypted" --cli backup
+"/Applications/TimeMachineEjector Encrypted.app/Contents/MacOS/TimeMachineEjector Encrypted" --cli unlock
+"/Applications/TimeMachineEjector Encrypted.app/Contents/MacOS/TimeMachineEjector Encrypted" --cli eject
+"/Applications/TimeMachineEjector Encrypted.app/Contents/MacOS/TimeMachineEjector Encrypted" --cli version
+"/Applications/TimeMachineEjector Encrypted.app/Contents/MacOS/TimeMachineEjector Encrypted" --cli help
+```
+
+命令行 `status` 为只读查询；口令绝不通过命令行参数传递（也不提供 `password` 命令）。
+
 ## 工作方式
 
 1. 备份前尝试 `diskutil mount <卷 UUID>`；若失败且 `diskutil info -plist` 显示卷为 `FileVault`/`Encryption` 且 `Locked`，进入解锁流程。
@@ -100,13 +150,13 @@
 
 ## 构建与测试
 
-需要 macOS 13 及以上、Xcode。bundle id 为 `com.blueanima.TimeMachineEjectorEncrypted`，显示名为 `TimeMachineEjector Encrypted`，版本 `1.1.0`。
+需要 macOS 13 及以上、Xcode。bundle id 为 `com.blueanima.TimeMachineEjectorEncrypted`，显示名为 `TimeMachineEjector Encrypted`，版本 `1.2.0`。
 
 ```sh
 # 构建
 xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
 
-# 运行单元测试（59 项：解析、状态与文案双语、加密卷解锁、权限三态、迁移与持久化）
+# 运行单元测试（132 项：解析、状态与文案双语、加密卷解锁、权限三态、迁移与持久化、失败引导、自检、通知、更新检查、URL scheme、CLI、性能缓存）
 xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
 ```
 
@@ -151,6 +201,18 @@ xcrun xctest "build/Build/Products/Debug/TimeMachineEjector Encrypted.app/Conten
 - 应用不收集遥测，也不含自动更新组件。
 
 ## 更新日志
+
+### v1.2.0 — 2026-12-27
+
+- 新增失败原因可见：解锁/挂载/卸载失败时菜单显示具体原因，点击弹出引导窗口给出处理步骤与一键操作（11 类失败）。
+- 新增首次自检（「运行自检…」）：逐项检查完全磁盘访问权限、备份目的地、卷 UUID、钥匙串密码、解锁能力、登录启动与自动备份。
+- 新增钥匙串密码补录：钥匙串缺密码时弹出安全输入框，输入一次、验证后写入钥匙串，之后自动备份无需再输入。
+- 新增系统通知：备份完成、失败、超期本地通知（可开关），点击直达引导。
+- 新增菜单栏备份进度百分比与异常角标、备份超期提醒、多备份盘「其他备份卷」、卸载安全提示（同盘其它卷正在使用时列出）。
+- 新增「立即卸载」「备份后保持挂载」、诊断信息复制（脱敏）、更新检查（手动/启动时，默认关闭）。
+- 新增 URL scheme（`tmejector://`）、App Intents（快捷指令）与 `--cli` 命令行入口。
+- 性能优化：菜单打开静止态轮询降频、只读命令短时缓存、附加目的地查询去抖。
+- 单元测试增至 132 项。
 
 ### v1.1.0 — 2026-12-27
 

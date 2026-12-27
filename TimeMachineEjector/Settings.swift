@@ -102,6 +102,118 @@ enum Settings {
     static func setSuppressFullDiskAccessPrompt(_ value: Bool, in defaults: UserDefaults) {
         defaults.set(value, forKey: .suppressFullDiskAccessPrompt)
     }
+
+    // MARK: - v1.2 新增偏好
+
+    /// 上次失败记录（JSON Data），仅含失败类别、时间与不敏感补充信息。
+    static var lastFailure: BackupFailure? {
+        get {
+            lastFailure(in: .standard)
+        }
+        set {
+            setLastFailure(newValue, in: .standard)
+        }
+    }
+
+    static func lastFailure(in defaults: UserDefaults) -> BackupFailure? {
+        guard let data = defaults.data(forKey: .lastFailure) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(BackupFailure.self, from: data)
+    }
+
+    static func setLastFailure(_ failure: BackupFailure?, in defaults: UserDefaults) {
+        guard let failure else {
+            defaults.removeObject(forKey: .lastFailure)
+            return
+        }
+        if let data = try? JSONEncoder().encode(failure) {
+            defaults.set(data, forKey: .lastFailure)
+        }
+    }
+
+    /// 系统通知开关，默认开启（未设置时为 true）。
+    static var notificationsEnabled: Bool {
+        get {
+            notificationsEnabled(in: .standard)
+        }
+        set {
+            setNotificationsEnabled(newValue, in: .standard)
+        }
+    }
+
+    static func notificationsEnabled(in defaults: UserDefaults) -> Bool {
+        guard defaults.object(forKey: .notificationsEnabled) != nil else {
+            return true
+        }
+        return defaults.bool(forKey: .notificationsEnabled)
+    }
+
+    static func setNotificationsEnabled(_ value: Bool, in defaults: UserDefaults) {
+        defaults.set(value, forKey: .notificationsEnabled)
+    }
+
+    /// 备份完成后保持挂载（不自动卸载），默认关闭。
+    static var keepMountedAfterBackup: Bool {
+        get {
+            keepMountedAfterBackup(in: .standard)
+        }
+        set {
+            setKeepMountedAfterBackup(newValue, in: .standard)
+        }
+    }
+
+    static func keepMountedAfterBackup(in defaults: UserDefaults) -> Bool {
+        defaults.bool(forKey: .keepMountedAfterBackup)
+    }
+
+    static func setKeepMountedAfterBackup(_ value: Bool, in defaults: UserDefaults) {
+        defaults.set(value, forKey: .keepMountedAfterBackup)
+    }
+
+    /// 启动时检查更新（opt-in），默认关闭。
+    static var checkForUpdatesOnLaunch: Bool {
+        get {
+            checkForUpdatesOnLaunch(in: .standard)
+        }
+        set {
+            setCheckForUpdatesOnLaunch(newValue, in: .standard)
+        }
+    }
+
+    static func checkForUpdatesOnLaunch(in defaults: UserDefaults) -> Bool {
+        defaults.bool(forKey: .checkForUpdatesOnLaunch)
+    }
+
+    static func setCheckForUpdatesOnLaunch(_ value: Bool, in defaults: UserDefaults) {
+        defaults.set(value, forKey: .checkForUpdatesOnLaunch)
+    }
+
+    /// 上次发送备份超期通知的时刻（每天最多一次）。
+    static var lastStaleNotificationDate: Date? {
+        get {
+            lastStaleNotificationDate(in: .standard)
+        }
+        set {
+            setLastStaleNotificationDate(newValue, in: .standard)
+        }
+    }
+
+    static func lastStaleNotificationDate(in defaults: UserDefaults) -> Date? {
+        guard defaults.object(forKey: .lastStaleNotificationDate) != nil else {
+            return nil
+        }
+        let timestamp = defaults.double(forKey: .lastStaleNotificationDate)
+        return timestamp > 0 ? Date(timeIntervalSince1970: timestamp) : nil
+    }
+
+    static func setLastStaleNotificationDate(_ date: Date?, in defaults: UserDefaults) {
+        guard let date else {
+            defaults.removeObject(forKey: .lastStaleNotificationDate)
+            return
+        }
+        defaults.set(date.timeIntervalSince1970, forKey: .lastStaleNotificationDate)
+    }
 }
 
 fileprivate extension String {
@@ -109,4 +221,9 @@ fileprivate extension String {
     static let volumeUUIDs = "volumeUUIDs"
     static let didMigrateLegacyVolumeUUIDs = "didMigrateLegacyVolumeUUIDs"
     static let suppressFullDiskAccessPrompt = "suppressFullDiskAccessPrompt"
+    static let lastFailure = "lastFailure"
+    static let notificationsEnabled = "notificationsEnabled"
+    static let keepMountedAfterBackup = "keepMountedAfterBackup"
+    static let checkForUpdatesOnLaunch = "checkForUpdatesOnLaunch"
+    static let lastStaleNotificationDate = "lastStaleNotificationDate"
 }

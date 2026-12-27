@@ -5,16 +5,28 @@
 //  Created by Wataru Nagasawa on 2021/10/04.
 //
 
+import AppKit
 import Cocoa
 import os
+
+/// 菜单打开期间的轮询间隔：备份进行中 1s 实时刷新进度，静止态 3s 降低 fork 频率。
+enum MenuPollingInterval {
+    static let backupInProgress: Duration = .seconds(1)
+    static let idle: Duration = .seconds(3)
+
+    static func interval(isBackupInProgress: Bool) -> Duration {
+        isBackupInProgress ? backupInProgress : idle
+    }
+}
 
 @main
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// 快捷指令（App Intents）等外部入口共享的实例。
+    static weak var shared: AppDelegate?
+
     // backupd 未启动时避免「正在启动备份…」一直停留，超过该时间即放弃
     private static let backupStartTimeout: TimeInterval = 60
-    // 菜单打开期间按此间隔刷新，保证备份进度百分比实时更新
-    private static let menuRefreshInterval: Duration = .seconds(1)
     // 定时检查可容忍几分钟偏差，避免频繁调用 diskutil / tmutil
     private static let scheduleCheckInterval: Duration = .seconds(5 * 60)
     // 菜单关闭时也在备份期间刷新，结束后及时把图标恢复为可拔出状态
@@ -32,19 +44,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // 菜单项一次性创建；动作在 setupMenu 里绑定，标题与勾选状态由 applyLocalization() 统一设置，
     // 这样切换语言后所有菜单项（含状态行）都能立即变成新语言。
     private let disableAutoEjectItem = NSMenuItem()
+    private let keepMountedItem = NSMenuItem()
     private let backUpNowItem = NSMenuItem()
     private let diskItem = NSMenuItem()
     private let latestBackupItem = NSMenuItem()
+    private let staleBackupItem = NSMenuItem()
     private let encryptionStatusItem = NSMenuItem()
+    private let failureItem = NSMenuItem()
     private let unlockItem = NSMenuItem()
+    private let enterPassphraseItem = NSMenuItem()
+    private let ejectNowItem = NSMenuItem()
+    private let otherDestinationsItem = NSMenuItem()
     private let launchAtLoginItem = NSMenuItem()
+    private let notificationsItem = NSMenuItem()
     private let permissionsItem = NSMenuItem()
+    private let selfCheckItem = NSMenuItem()
+    private let copyDiagnosticsItem = NSMenuItem()
     private let languageItem = NSMenuItem()
+    private let checkForUpdatesItem = NSMenuItem()
+    private let checkUpdatesOnLaunchItem = NSMenuItem()
     private let aboutItem = NSMenuItem()
     private let quitItem = NSMenuItem()
     private var languageItems: [NSMenuItem] = []
 
     private var destination: TimeMachine.Destination?
+    private var allDestinations: [TimeMachine.Destination] = []
     private var currentVolume: Disk.Info?
     private var diskStatus = BackupDiskStatus.noDestination
     private var didFailToEject = false
@@ -64,6 +88,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var activationObserver: NSObjectProtocol?
     private var permissionDeniedObserver: NSObjectProtocol?
 
+    // MARK: v1.2 状态
+    /// 最近一次失败（启动时从 Settings 恢复）。
+    private var lastFailure: BackupFailure?
+    private var staleDays: Int?
+    private var failureController: FailureGuideWindowController?
+    private var selfCheckController: SelfCheckWindowController?
+    private var passphraseController: PassphraseWindowController?
+    private var pendingUnlock: PendingUnlock?
+    /// 密码写入实现（单测可替换为 mock）。
+    private var passphraseWriter: any PassphraseWriting = SecurityCLIKeychainWriter()
+    private var userNotificationService: UserNotificationService?
+    private var failureNotificationTimes: [String: Date] = [:]
+    private var backupFinishedNotified = false
+    private var wasBackupRunning = false
+    private var backupActivity: NSObjectProtocol?
+    private var otherSnapshots: [OtherDestinationSnapshot] = []
+    private var currentOtherRows: [OtherDestinationMenuModel.Row] = []
+    /// 上次刷新附加目的地时的输入快照（id|挂载点|缓存 UUID），用于跳过重复的 Disk.info 查询。
+    private var lastOtherQueryKey: [String]?
+    /// 本次 refresh 计算出的 Time Machine 计划，供 applyStatusTitles / 诊断信息复用，避免重复读 UserDefaults。
+    private var currentSchedule: TimeMachine.Schedule?
+    private var availableUpdateVersion: SemanticVersion?
+    private var availableUpdateURL: URL?
+    private var isCheckingUpdate = false
+    private var launchUpdateTask: Task<Void, Never>?
+
     private var isRunningTests: Bool {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     }
@@ -77,23 +127,79 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
+        // CLI 模式：不建菜单、不启动定时器、不弹窗，执行命令后直接退出
+        if let cliIndex = CommandLine.arguments.firstIndex(of: "--cli") {
+            let arguments = Array(CommandLine.arguments[(cliIndex + 1)...])
+            Task {
+                let code = await CLI.run(arguments: arguments) { line in
+                    FileHandle.standardOutput.write(Data((line + "\n").utf8))
+                }
+                exit(code)
+            }
+            return
+        }
+
+        Self.shared = self
+        if !isRunningTests {
+            // 仅真实运行开启只读命令缓存；单元测试保持关闭以免污染 mock 注入。
+            CommandCache.enabled = true
+            lastFailure = Settings.lastFailure
+        }
         setupMenu()
         start()
         observePermissionEvents()
         checkFullDiskAccessOnLaunch()
+        scheduleUpdateCheckOnLaunch()
+    }
+
+    /// URL scheme（tmejector://…）入口。
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard !isRunningTests else { return }
+        for url in urls {
+            guard let command = DeepLink.parse(url) else {
+                AppLogger.notice("Ignored unknown deep link")
+                continue
+            }
+            handleDeepLink(command)
+        }
+    }
+
+    private func handleDeepLink(_ command: DeepLinkCommand) {
+        switch command {
+        case .backup:
+            Task { [weak self] in
+                guard let self else { return }
+                await startBackup(isAutomatic: false)
+            }
+        case .unlock:
+            Task { [weak self] in
+                await self?.unlockCurrentVolume()
+            }
+        case .eject:
+            Task { [weak self] in
+                await self?.ejectCurrentVolume()
+            }
+        case .status:
+            copyDiagnostics(nil)
+        case .selfcheck:
+            showSelfCheck(nil)
+        }
     }
 
     private func start() {
         Task { [weak self] in
             guard let self else { return }
             await refresh()
+            if !isRunningTests {
+                await checkStaleBackup()
+            }
         }
 
         guard !Settings.isDisabled else { return }
 
         backupMonitor.start { [weak self] path in
             guard let self else { return }
-            await eject(path)
+            await handleBackupFinished(path: path)
         }
         startSchedule()
     }
@@ -101,6 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func stop() {
         backupMonitor.stop()
         stopSchedule()
+        endBackupActivity()
     }
 
     private func startSchedule() {
@@ -112,6 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             while !Task.isCancelled {
                 guard let self else { return }
                 await startScheduledBackupIfDue(trigger: trigger)
+                await checkStaleBackup()
                 try? await Task.sleep(for: Self.scheduleCheckInterval)
                 trigger = "timer"
             }
@@ -121,6 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { [weak self] in
                 guard let self else { return }
                 await startScheduledBackupIfDue(trigger: "wake")
+                await checkStaleBackup()
             }
         }
     }
@@ -141,19 +250,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 状态说明缩进排在「立即备份」下方，便于和禁用状态区分
         diskItem.indentationLevel = 2
         latestBackupItem.indentationLevel = 2
+        staleBackupItem.indentationLevel = 2
         encryptionStatusItem.indentationLevel = 2
+        failureItem.indentationLevel = 2
         latestBackupItem.isHidden = true
+        staleBackupItem.isHidden = true
         encryptionStatusItem.isHidden = true
+        failureItem.isHidden = true
+        otherDestinationsItem.isHidden = true
 
         disableAutoEjectItem.action = #selector(AppDelegate.toggleDisable(_:))
+        keepMountedItem.action = #selector(AppDelegate.toggleKeepMounted(_:))
         backUpNowItem.action = #selector(AppDelegate.backUpNow(_:))
+        staleBackupItem.action = #selector(AppDelegate.showSelfCheck(_:))
+        failureItem.action = #selector(AppDelegate.showFailureGuide(_:))
         unlockItem.action = #selector(AppDelegate.unlockVolume(_:))
+        enterPassphraseItem.action = #selector(AppDelegate.showPassphraseWindow(_:))
+        ejectNowItem.action = #selector(AppDelegate.ejectNow(_:))
         launchAtLoginItem.action = #selector(AppDelegate.toggleLaunchAtLogin(_:))
+        notificationsItem.action = #selector(AppDelegate.toggleNotifications(_:))
         permissionsItem.action = #selector(AppDelegate.showPermissions(_:))
+        selfCheckItem.action = #selector(AppDelegate.showSelfCheck(_:))
+        copyDiagnosticsItem.action = #selector(AppDelegate.copyDiagnostics(_:))
+        checkForUpdatesItem.action = #selector(AppDelegate.checkForUpdatesAction(_:))
+        checkUpdatesOnLaunchItem.action = #selector(AppDelegate.toggleCheckUpdatesOnLaunch(_:))
         aboutItem.action = #selector(AppDelegate.openGitHub(_:))
         quitItem.action = #selector(AppDelegate.quit(_:))
         quitItem.keyEquivalent = "q"
-        for item in [disableAutoEjectItem, backUpNowItem, unlockItem, launchAtLoginItem, permissionsItem, aboutItem, quitItem] {
+        let targetedItems: [NSMenuItem] = [
+            disableAutoEjectItem, keepMountedItem, backUpNowItem, staleBackupItem, failureItem,
+            unlockItem, enterPassphraseItem, ejectNowItem, otherDestinationsItem, launchAtLoginItem,
+            notificationsItem, permissionsItem, selfCheckItem, copyDiagnosticsItem,
+            checkForUpdatesItem, checkUpdatesOnLaunchItem, aboutItem, quitItem,
+        ]
+        for item in targetedItems {
             item.target = self
         }
 
@@ -169,17 +299,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         languageItem.submenu = languageMenu
 
         menu.addItem(disableAutoEjectItem)
+        menu.addItem(keepMountedItem)
         menu.addItem(.separator())
         menu.addItem(backUpNowItem)
         menu.addItem(diskItem)
         menu.addItem(latestBackupItem)
+        menu.addItem(staleBackupItem)
         menu.addItem(encryptionStatusItem)
+        menu.addItem(failureItem)
         menu.addItem(.separator())
         menu.addItem(unlockItem)
+        menu.addItem(enterPassphraseItem)
+        menu.addItem(ejectNowItem)
+        menu.addItem(otherDestinationsItem)
+        menu.addItem(.separator())
         menu.addItem(launchAtLoginItem)
+        menu.addItem(notificationsItem)
         menu.addItem(permissionsItem)
+        menu.addItem(selfCheckItem)
+        menu.addItem(copyDiagnosticsItem)
         menu.addItem(.separator())
         menu.addItem(languageItem)
+        menu.addItem(.separator())
+        menu.addItem(checkForUpdatesItem)
+        menu.addItem(checkUpdatesOnLaunchItem)
         menu.addItem(aboutItem)
         menu.addItem(quitItem)
         statusItem.menu = menu
@@ -194,11 +337,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         disableAutoEjectItem.title = l10n.disableAutoEject
         disableAutoEjectItem.state = Settings.isDisabled ? .on : .off
+        keepMountedItem.title = l10n.keepMountedAfterBackup
+        keepMountedItem.state = Settings.keepMountedAfterBackup ? .on : .off
         backUpNowItem.title = l10n.backUpNow
         unlockItem.title = l10n.unlockAndMountVolume
+        enterPassphraseItem.title = l10n.enterPassphraseMenu
+        ejectNowItem.title = l10n.ejectNow
+        otherDestinationsItem.title = l10n.otherDestinationsMenu
         launchAtLoginItem.title = l10n.launchAtLogin
         launchAtLoginItem.state = Settings.isLaunchAtLoginEnabled ? .on : .off
+        notificationsItem.title = l10n.notificationsMenu
+        notificationsItem.state = Settings.notificationsEnabled ? .on : .off
         permissionsItem.title = fullDiskAccessStatus == .denied ? l10n.permissionsMenuItemDenied : l10n.permissionsMenuItem
+        selfCheckItem.title = l10n.runSelfCheck
+        copyDiagnosticsItem.title = l10n.copyDiagnostics
+        checkForUpdatesItem.title = availableUpdateVersion.map { l10n.updateAvailableMenu(version: $0.description) } ?? l10n.checkForUpdates
+        checkUpdatesOnLaunchItem.title = l10n.checkForUpdatesOnLaunch
+        checkUpdatesOnLaunchItem.state = Settings.checkForUpdatesOnLaunch ? .on : .off
         aboutItem.title = l10n.about(appName: appName, version: appVersion)
         quitItem.title = l10n.quit(appName: appName)
 
@@ -211,20 +366,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// 按当前语言刷新动态状态文案：磁盘状态、最近备份、加密卷状态与状态栏图标。
+    /// 按当前语言刷新动态状态文案：磁盘状态、最近备份、加密卷状态、失败项与状态栏图标。
     private func applyStatusTitles() {
-        diskItem.title = diskStatus.title(destinationName: destination?.name)
-        let latestBackupDate = destination.flatMap { TimeMachine.schedule(for: $0.id).lastBackupDate }
-        latestBackupItem.title = latestBackupDate.map { BackupDiskStatus.latestBackupTitle($0) } ?? ""
+        let l10n = L10n.current
+        let language = l10n.language
+        diskItem.title = diskStatus.title(destinationName: destination?.name, language: language)
+        let schedule = currentSchedule ?? destination.map { TimeMachine.schedule(for: $0.id) }
+        let latestBackupDate = schedule?.lastBackupDate
+        latestBackupItem.title = latestBackupDate.map { BackupDiskStatus.latestBackupTitle($0, language: language) } ?? ""
         latestBackupItem.isHidden = latestBackupDate == nil
-        let encryptionTitle = BackupDiskStatus.encryptionStatusTitle(for: currentVolume)
+        staleDays = BackupFreshness.staleDays(
+            lastBackup: latestBackupDate,
+            interval: schedule?.interval ?? TimeMachine.Schedule.defaultInterval,
+            now: .now
+        )
+        staleBackupItem.title = staleDays.map { l10n.staleBackupMenuTitle(days: $0) } ?? ""
+        staleBackupItem.isHidden = staleDays == nil
+        let encryptionTitle = BackupDiskStatus.encryptionStatusTitle(for: currentVolume, language: language)
         encryptionStatusItem.title = encryptionTitle ?? ""
         encryptionStatusItem.isHidden = encryptionTitle == nil
-        statusItem.button?.image = makeStatusImage()
+        failureItem.title = lastFailure.map { l10n.failureMenuTitle(code: $0.code, detail: $0.detail) } ?? ""
+        failureItem.isHidden = lastFailure == nil
+        applyStatusIcon(language: language)
+    }
+
+    /// 菜单栏图标：备份中显示进度文字与 Time Machine 徽章；异常时显示感叹号徽章。
+    private func applyStatusIcon(language: ResolvedLanguage) {
+        guard let button = statusItem.button else { return }
+        let state = StatusIconState.make(
+            diskStatus: diskStatus,
+            hasFailure: lastFailure != nil,
+            isStale: staleDays != nil,
+            appName: appName,
+            language: language
+        )
+        button.image = NSImage(systemSymbolName: state.symbolName, accessibilityDescription: state.accessibilityDescription)
+        button.imagePosition = state.title.isEmpty ? .imageOnly : .imageLeading
+        button.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        button.title = state.title
     }
 
     private func refresh() async {
-        let destination = await TimeMachine.currentDestination()
+        let destinations = await TimeMachine.destinations() ?? []
+        allDestinations = destinations
+        let destination = OtherDestinationMenuModel.primaryDestination(from: destinations)
         let status = await TimeMachine.status()
         let volume = await volume(of: destination)
         currentVolume = volume
@@ -232,16 +417,115 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if volume?.isMounted != true {
             didFailToEject = false
         }
-        if status?.isRunning == true {
+        let isRunning = status?.isRunning == true
+        if isRunning {
             backupRequestDate = nil
+            if !wasBackupRunning {
+                backupFinishedNotified = false
+            }
+            // 备份实际开始运行：清除上一次失败（钥匙串保存失败除外，直到成功保存）
+            if let failure = lastFailure, failure.code != .keychainSaveFailed {
+                clearFailure()
+            }
         }
+        wasBackupRunning = isRunning
         let isStartingBackup = backupRequestDate.map { Date.now.timeIntervalSince($0) < Self.backupStartTimeout } ?? false
         self.destination = destination
-        diskStatus = BackupDiskStatus(destination: destination, status: status, volume: volume, didFailToEject: didFailToEject, isStartingBackup: isStartingBackup, lastProgress: diskStatus.progress)
+        // schedule 在本次 refresh 内只算一次，供 applyStatusTitles / 诊断信息复用。
+        currentSchedule = destination.map { TimeMachine.schedule(for: $0.id) }
+        diskStatus = BackupDiskStatus(
+            destination: destination,
+            status: status,
+            volume: volume,
+            didFailToEject: didFailToEject,
+            isStartingBackup: isStartingBackup,
+            lastProgress: diskStatus.progress
+        )
+        await refreshOtherDestinations(destinations)
         applyStatusTitles()
+        updateBackupActivity()
         refreshUntilBackupFinishes()
         // 重新校验已打开菜单中各菜单项的有效状态
         statusItem.menu?.update()
+    }
+
+    /// 刷新附加备份目的地的快照并按需重建「其他备份卷」子菜单（签名变化时才重建，避免闪烁）。
+    /// 输入快照去抖：附加目的地的 (id, 挂载点, 缓存 UUID) 集合未变时跳过 Disk.info 查询，复用上次快照。
+    private func refreshOtherDestinations(_ destinations: [TimeMachine.Destination]) async {
+        let extras = OtherDestinationMenuModel.extras(from: destinations)
+        guard !extras.isEmpty else {
+            if !otherSnapshots.isEmpty || !currentOtherRows.isEmpty {
+                otherSnapshots = []
+                currentOtherRows = []
+                otherDestinationsItem.submenu = nil
+            }
+            otherDestinationsItem.isHidden = true
+            lastOtherQueryKey = nil
+            return
+        }
+
+        // UserDefaults 的 volumeUUIDs 字典只读一次；循环内新增的映射同步到局部变量并持久化。
+        var volumeUUIDs = Settings.volumeUUIDs
+        let queryKey = extras.map { dest -> String in
+            let mountPoint = dest.mountPoint ?? ""
+            let uuid = volumeUUIDs[dest.id] ?? ""
+            return "\(dest.id)|\(mountPoint)|\(uuid)"
+        }
+        var snapshots: [OtherDestinationSnapshot]
+        if queryKey != lastOtherQueryKey {
+            var fresh: [OtherDestinationSnapshot] = []
+            for dest in extras {
+                var info: Disk.Info?
+                if let mountPoint = dest.mountPoint, !mountPoint.isEmpty, let mountedInfo = await Disk.info(for: mountPoint) {
+                    if let uuid = mountedInfo.volumeUUID, volumeUUIDs[dest.id] != uuid {
+                        volumeUUIDs[dest.id] = uuid
+                        Settings.volumeUUIDs[dest.id] = uuid
+                    }
+                    info = mountedInfo
+                } else if let uuid = volumeUUIDs[dest.id] {
+                    info = await Disk.info(for: uuid)
+                }
+                fresh.append(OtherDestinationSnapshot(destination: dest, volume: info))
+            }
+            snapshots = fresh
+            otherSnapshots = fresh
+            lastOtherQueryKey = queryKey
+        } else {
+            snapshots = otherSnapshots
+        }
+
+        otherDestinationsItem.isHidden = false
+        let rows = OtherDestinationMenuModel.build(
+            snapshots: snapshots,
+            volumeUUIDs: volumeUUIDs,
+            language: L10n.currentLanguage
+        )
+        guard rows != currentOtherRows || otherDestinationsItem.submenu == nil else { return }
+        currentOtherRows = rows
+        rebuildOtherDestinationsMenu(rows)
+    }
+
+    private func rebuildOtherDestinationsMenu(_ rows: [OtherDestinationMenuModel.Row]) {
+        let menu = NSMenu()
+        for row in rows {
+            switch row.kind {
+            case .separator:
+                menu.addItem(.separator())
+            case .status, .encryption:
+                let item = NSMenuItem(title: row.title, action: nil, keyEquivalent: "")
+                item.isEnabled = false
+                menu.addItem(item)
+            case .unlockAction:
+                let item = NSMenuItem(title: row.title, action: #selector(AppDelegate.unlockOtherDestination(_:)), keyEquivalent: "")
+                item.target = self
+                item.isEnabled = row.isEnabled
+                if case .unlock(let destinationID) = row.action {
+                    item.representedObject = destinationID
+                }
+                menu.addItem(item)
+            }
+        }
+        otherDestinationsItem.submenu = menu
     }
 
     /// SF Symbols 按菜单栏标准尺寸绘制，并自动跟随浅色/深色外观
@@ -281,42 +565,172 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return await Disk.info(for: uuid)
     }
 
-    private func eject(_ path: String) async {
-        guard !Settings.isDisabled else { return }
-        // 卸载后拿不到 UUID，先确保已记住
+    // MARK: - 失败记录
+
+    private func recordFailure(_ code: BackupFailure.Code, detail: [String]? = nil, now: Date = .now) {
+        let failure = BackupFailure(code: code, date: now, detail: detail)
+        lastFailure = failure
+        Settings.lastFailure = failure
+        // 只记录类别与数量，不记录卷 UUID/密码等敏感信息
+        AppLogger.notice("Recorded failure: \(code.rawValue) (detail count: \(failure.detail?.count ?? 0))")
+        applyStatusTitles()
+        notifyFailureIfNeeded(failure, now: now)
+    }
+
+    private func clearFailure() {
+        guard lastFailure != nil || Settings.lastFailure != nil else { return }
+        lastFailure = nil
+        Settings.lastFailure = nil
+        applyStatusTitles()
+    }
+
+    private func notifyFailureIfNeeded(_ failure: BackupFailure, now: Date) {
+        guard !isRunningTests, Settings.notificationsEnabled else { return }
+        let detailKey = (failure.detail ?? []).joined(separator: ",")
+        let key = "failure:\(failure.code.rawValue):\(detailKey)"
+        guard NotificationPolicy.shouldNotify(key: key, now: now, lastSent: &failureNotificationTimes) else {
+            return
+        }
+        let text = L10n.current.failureNotification(failure)
+        notificationService()?.post(
+            id: "failure-\(failure.code.rawValue)",
+            title: text.title,
+            body: text.body,
+            userInfo: ["open": "failure"]
+        )
+    }
+
+    private func notificationService() -> UserNotificationService? {
+        guard !isRunningTests else { return nil }
+        if let userNotificationService {
+            return userNotificationService
+        }
+        let service = UserNotificationService()
+        service.onOpen = { [weak self] open in
+            guard let self else { return }
+            switch open {
+            case "failure":
+                if self.lastFailure != nil {
+                    self.showFailureGuide(nil)
+                } else {
+                    self.showSelfCheck(nil)
+                }
+            case "update":
+                if let url = self.availableUpdateURL {
+                    NSWorkspace.shared.open(url)
+                }
+            case "selfcheck":
+                self.showSelfCheck(nil)
+            default:
+                break
+            }
+        }
+        userNotificationService = service
+        return service
+    }
+
+    // MARK: - 卸载 / 备份
+
+    /// 卸载整块物理盘。失败时记录 `ejectFailed`（含同盘其它已挂载卷名）；成功时清除失败记录。
+    @discardableResult
+    private func eject(_ path: String) async -> Bool {
+        // 卸载前拿不到 UUID，先刷新确保已记住
         await refresh()
         guard let volume = await Disk.info(for: path), volume.isMounted else {
             Logger.app.notice("\(path, privacy: .public) is already unmounted")
-            return
+            return true
         }
         let wholeDisk = await Disk.physicalWholeDisk(of: volume)
+        let others = await Disk.otherMountedVolumes(
+            onPhysicalDisk: wholeDisk,
+            excludingMountPoint: volume.mountPoint,
+            excludingVolumeName: volume.volumeName
+        )
         let isEjected = await Disk.unmountDisk(wholeDisk)
         didFailToEject = !isEjected
         if isEjected {
             Logger.app.notice("Ejected \(wholeDisk, privacy: .public) (\(path, privacy: .public))")
+            clearFailure()
+            // 挂载状态已变化，强制下一次刷新重新查询附加目的地。
+            lastOtherQueryKey = nil
         } else {
-            Logger.app.error("Couldn't eject \(wholeDisk, privacy: .public) (\(path, privacy: .public))")
+            Logger.app.error("Couldn't eject \(wholeDisk, privacy: .public) (\(path, privacy: .public)); other volumes: \(others.count)")
+            recordFailure(.ejectFailed, detail: others.isEmpty ? nil : others)
         }
         await refresh()
+        return isEjected
     }
 
-    private func startBackup(isAutomatic: Bool) async {
-        guard let destination, diskStatus.canStartBackup else { return }
+    /// BackupMonitor 完成回调路径：按「备份后保持挂载」决定是否卸载，并发送一次完成通知。
+    private func handleBackupFinished(path: String) async {
+        guard !Settings.isDisabled else { return }
+        if Settings.keepMountedAfterBackup {
+            await refresh()
+            Logger.app.notice("Backup finished; keeping \(path, privacy: .public) mounted")
+            notifyBackupFinished(keptMounted: true)
+            return
+        }
+        let ejected = await eject(path)
+        if ejected {
+            notifyBackupFinished(keptMounted: false)
+        }
+    }
+
+    private func notifyBackupFinished(keptMounted: Bool) {
+        guard !isRunningTests, Settings.notificationsEnabled, !backupFinishedNotified else { return }
+        backupFinishedNotified = true
+        let name = destination?.name ?? L10n.current.backupVolumeFallbackName
+        let text = L10n.current.backupFinishedNotification(destinationName: name, keptMounted: keptMounted)
+        notificationService()?.post(
+            id: "backup-finished",
+            title: text.title,
+            body: text.body,
+            userInfo: ["open": "selfcheck"]
+        )
+    }
+
+    @discardableResult
+    private func startBackup(isAutomatic: Bool) async -> Bool {
+        guard let destination, diskStatus.canStartBackup else { return false }
         let needsMount = diskStatus == .ejected
         backupRequestDate = .now
         await refresh()
         if needsMount {
-            guard let uuid = Settings.volumeUUIDs[destination.id], await Disk.mount(uuid) else {
+            guard let uuid = Settings.volumeUUIDs[destination.id], !uuid.isEmpty else {
                 Logger.app.error("Couldn't mount \(destination.name, privacy: .public) before backing up")
                 backupRequestDate = nil
+                recordFailure(.volumeUUIDUnknown)
                 await refresh()
-                return
+                return false
             }
+            if let failure = await Disk.mountResult(uuid) {
+                Logger.app.error("Couldn't mount \(destination.name, privacy: .public) before backing up")
+                backupRequestDate = nil
+                recordFailure(failure.failureCode)
+                let volumeName = (await Disk.info(for: uuid))?.volumeName ?? currentVolume?.volumeName
+                await refresh()
+                if failure == .keychainEntryMissing || failure == .keychainEntryUnreadable {
+                    presentPassphraseWindow(pending: PendingUnlock(
+                        destinationID: destination.id,
+                        volumeUUID: uuid,
+                        volumeName: volumeName,
+                        action: .backup
+                    ))
+                }
+                return false
+            }
+            // 挂载成功后卷状态已变化，强制下一次刷新重新查询附加目的地。
+            lastOtherQueryKey = nil
+            clearFailure()
         }
         Logger.app.notice("Starting backup to \(destination.name, privacy: .public)")
         didFailToEject = false
-        await TimeMachine.startBackup(isAutomatic: isAutomatic)
+        let started = await TimeMachine.startBackup(isAutomatic: isAutomatic)
+        if !started {
+            recordFailure(.backupStartFailed)
+        }
         await refresh()
+        return started
     }
 
     /// 已卸载的磁盘 Time Machine 不会自行挂载，因此按设定的频率在到点时先挂载再开始备份。
@@ -350,9 +764,453 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Logger.app.notice("Scheduled backup started or disk is no longer idle. Disk status is \(String(describing: self.diskStatus), privacy: .public)")
             return
         }
+        if Settings.keepMountedAfterBackup {
+            recordFailure(.backupNotStarted)
+            Logger.app.notice("Scheduled backup didn't start. Keeping \(mountPoint, privacy: .public) mounted (keep mounted after backup is on).")
+            return
+        }
         Logger.app.notice("Scheduled backup didn't start. Ejecting \(mountPoint, privacy: .public) again.")
-        await eject(mountPoint)
+        let ejected = await eject(mountPoint)
+        if ejected {
+            // 卸载成功会清除失败记录，这里重新记录「备份未开始」以便用户看到原因
+            recordFailure(.backupNotStarted)
+        }
         Logger.app.notice("Re-eject finished. Disk status is \(String(describing: self.diskStatus), privacy: .public)")
+    }
+
+    // MARK: - 手动解锁 / 密码补录
+
+    private func unlockCurrentVolume() async {
+        guard let destination else { return }
+        guard let uuid = Settings.volumeUUIDs[destination.id], !uuid.isEmpty else {
+            recordFailure(.volumeUUIDUnknown)
+            return
+        }
+        let volumeName = currentVolume?.volumeName ?? destination.name
+        await performUnlock(
+            uuid: uuid,
+            destinationID: destination.id,
+            volumeName: volumeName,
+            pendingAction: .unlockOnly,
+            presentPassphraseOnMissing: true
+        )
+        await refresh()
+    }
+
+    /// 通用的解锁并挂载入口：失败记录对应原因；钥匙串缺密码/不可读时可打开补录窗口。
+    @discardableResult
+    private func performUnlock(
+        uuid: String,
+        destinationID: String,
+        volumeName: String?,
+        pendingAction: PendingUnlock.Action,
+        presentPassphraseOnMissing: Bool
+    ) async -> Bool {
+        if let failure = await Disk.mountResult(uuid) {
+            recordFailure(failure.failureCode)
+            if presentPassphraseOnMissing, failure == .keychainEntryMissing || failure == .keychainEntryUnreadable {
+                presentPassphraseWindow(pending: PendingUnlock(
+                    destinationID: destinationID,
+                    volumeUUID: uuid,
+                    volumeName: volumeName,
+                    action: pendingAction
+                ))
+            }
+            return false
+        }
+        // 挂载/解锁成功后卷状态已变化，强制下一次刷新重新查询附加目的地。
+        lastOtherQueryKey = nil
+        clearFailure()
+        return true
+    }
+
+    private func presentPassphraseWindow(pending: PendingUnlock) {
+        guard !isRunningTests else { return }
+        pendingUnlock = pending
+        let controller = passphraseController ?? PassphraseWindowController()
+        controller.onSubmit = { [weak self] passphrase in
+            guard let self else { return .failed }
+            return await self.submitPassphrase(passphrase)
+        }
+        controller.onCancel = { [weak self] in
+            self?.pendingUnlock = nil
+        }
+        passphraseController = controller
+        controller.show(pending: pending)
+        NSApp.activate(ignoringOtherApps: true)
+        controller.window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// 校验并保存补录的口令。口令只以字节形式在内存中流转，绝不写日志。
+    private func submitPassphrase(_ passphrase: String) async -> PassphraseSubmitResult {
+        guard let pending = pendingUnlock else { return .failed }
+        guard let passphraseData = passphrase.data(using: .utf8), !passphraseData.isEmpty else {
+            return .incorrect
+        }
+        let outcome = await Disk.unlockWithPassphrase(pending.volumeUUID, passphrase: passphraseData)
+        switch outcome {
+        case .success:
+            let hex = EncryptedVolumeKeychain.hexEncode(passphraseData)
+            let saved = await passphraseWriter.save(
+                hex: hex,
+                volumeUUID: pending.volumeUUID,
+                volumeName: pending.volumeName
+            )
+            clearFailure()
+            if saved {
+                AppLogger.notice("Passphrase saved to keychain after unlock")
+            } else {
+                AppLogger.error("Unlocked the volume but couldn't save the passphrase to keychain")
+                recordFailure(.keychainSaveFailed)
+            }
+            pendingUnlock = nil
+            // 解锁成功后卷状态已变化，强制下一次刷新重新查询附加目的地。
+            lastOtherQueryKey = nil
+            await refresh()
+            if pending.action == .backup {
+                await startBackup(isAutomatic: false)
+            }
+            return saved ? .success : .saveFailed
+        case .incorrect:
+            AppLogger.notice("Passphrase unlock failed: incorrect passphrase")
+            return .incorrect
+        case .permissionDenied:
+            recordFailure(.sandboxDenied)
+            updateFullDiskAccess(promptIfNeeded: false)
+            showPermissionWindow(showsLater: false)
+            return .permissionDenied
+        case .failed:
+            AppLogger.error("Passphrase unlock failed")
+            recordFailure(.unlockFailed)
+            return .failed
+        }
+    }
+
+    private func showPassphraseWindowForCurrentVolume() {
+        guard !isRunningTests, let destination else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            guard let uuid = Settings.volumeUUIDs[destination.id], !uuid.isEmpty else {
+                recordFailure(.volumeUUIDUnknown)
+                return
+            }
+            let info = await Disk.info(for: uuid)
+            presentPassphraseWindow(pending: PendingUnlock(
+                destinationID: destination.id,
+                volumeUUID: uuid,
+                volumeName: info?.volumeName ?? currentVolume?.volumeName,
+                action: .unlockOnly
+            ))
+        }
+    }
+
+    // MARK: - 自检
+
+    @objc private func showSelfCheck(_ sender: Any?) {
+        guard !isRunningTests else { return }
+        let controller = selfCheckController ?? SelfCheckWindowController()
+        controller.onRerun = { [weak self] in
+            self?.runSelfCheckAndPresent()
+        }
+        controller.onEnterPassphrase = { [weak self] in
+            self?.showPassphraseWindowForCurrentVolume()
+        }
+        selfCheckController = controller
+        controller.presentChecking()
+        NSApp.activate(ignoringOtherApps: true)
+        controller.showWindow(nil)
+        controller.window?.makeKeyAndOrderFront(nil)
+        runSelfCheckAndPresent()
+    }
+
+    private func runSelfCheckAndPresent() {
+        guard let controller = selfCheckController else { return }
+        controller.setRunning(true)
+        Task { [weak self] in
+            guard let self else { return }
+            await refresh()
+            let dependencies = SelfCheckDependencies.live(isBackupInProgress: { [weak self] in
+                await MainActor.run {
+                    self?.diskStatus.isBackupInProgress ?? false
+                }
+            })
+            let report = await SelfCheck.run(dependencies: dependencies)
+            controller.show(report: report)
+        }
+    }
+
+    // MARK: - 失败引导
+
+    @objc private func showFailureGuide(_ sender: Any?) {
+        guard !isRunningTests else { return }
+        guard let failure = lastFailure else { return }
+        let controller = failureController ?? FailureGuideWindowController()
+        controller.onPrimaryAction = { [weak self] action in
+            self?.handleFailurePrimaryAction(action)
+        }
+        failureController = controller
+        controller.show(failure: failure)
+        NSApp.activate(ignoringOtherApps: true)
+        controller.window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func handleFailurePrimaryAction(_ action: FailurePrimaryAction) {
+        switch action {
+        case .none:
+            break
+        case .openFDA:
+            openFullDiskAccessSettings()
+        case .enterPassphrase:
+            showPassphraseWindowForCurrentVolume()
+        case .runSelfCheck:
+            showSelfCheck(nil)
+        }
+    }
+
+    // MARK: - 诊断信息 / 更新检查
+
+    private func makeDiagnosticsReport() -> String {
+        let schedule = currentSchedule ?? destination.map { TimeMachine.schedule(for: $0.id) }
+        var input = DiagnosticsReport.Input()
+        input.appName = appName
+        input.version = appVersion
+        input.build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        input.osVersion = ProcessInfo.processInfo.operatingSystemVersionString
+        input.bundleID = Bundle.main.bundleIdentifier ?? ""
+        input.language = AppLanguage.stored().rawValue
+        input.isDisabled = Settings.isDisabled
+        input.keepMountedAfterBackup = Settings.keepMountedAfterBackup
+        input.launchAtLogin = Settings.isLaunchAtLoginEnabled
+        input.notificationsEnabled = Settings.notificationsEnabled
+        input.fda = fullDiskAccessStatus
+        input.destinationsCount = allDestinations.isEmpty ? (destination == nil ? 0 : 1) : allDestinations.count
+        input.activeDestinationName = destination?.name
+        input.diskStatus = diskStatus.diagnosticName
+        input.volumeEncrypted = currentVolume.map { $0.fileVault == true || $0.encryption == true }
+        input.volumeLocked = currentVolume.map { $0.locked == true }
+        input.volumeMounted = currentVolume.map { $0.isMounted }
+        input.latestBackup = schedule?.lastBackupDate
+        input.staleDays = staleDays
+        input.lastFailure = lastFailure
+        input.logs = AppLogger.recentMessages()
+        return DiagnosticsReport.make(input)
+    }
+
+    @objc private func copyDiagnostics(_ sender: Any?) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            // 复制前先刷新一次，避免用户在 FDA 授权后尚未触发 refresh/激活回调时
+            // 读到启动初始值（fullDiskAccessStatus=unknown、allDestinations=空）。
+            updateFullDiskAccess(promptIfNeeded: false)
+            await refresh()
+            let report = makeDiagnosticsReport()
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(report, forType: .string)
+            AppLogger.notice("Diagnostics copied to clipboard")
+        }
+    }
+
+    private func scheduleUpdateCheckOnLaunch() {
+        guard !isRunningTests, Settings.checkForUpdatesOnLaunch else { return }
+        launchUpdateTask?.cancel()
+        launchUpdateTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            await self?.checkForUpdates(manual: false)
+        }
+    }
+
+    private func checkForUpdates(manual: Bool) async {
+        guard !isRunningTests, !isCheckingUpdate else { return }
+        isCheckingUpdate = true
+        defer { isCheckingUpdate = false }
+        let l10n = L10n.current
+        let versionString = appVersion.isEmpty ? "0.0.0" : appVersion
+        let current = SemanticVersion(versionString) ?? SemanticVersion(major: 0, minor: 0, patch: 0)
+        let result = await UpdateChecker.check(current: current)
+        switch result {
+        case .updateAvailable(let latest, let url):
+            availableUpdateVersion = latest
+            availableUpdateURL = url
+            applyLocalization()
+            if manual {
+                presentAlert(
+                    title: l10n.updateAlertTitle(version: latest.description),
+                    message: l10n.updateAlertMessage(notes: nil),
+                    primaryTitle: l10n.openReleasePage,
+                    primaryAction: { NSWorkspace.shared.open(url) }
+                )
+            } else if Settings.notificationsEnabled {
+                notificationService()?.post(
+                    id: "update-available",
+                    title: l10n.updateAvailableNotificationTitle,
+                    body: l10n.updateAvailableNotificationBody(version: latest.description),
+                    userInfo: ["open": "update"]
+                )
+            }
+        case .upToDate(let version):
+            if manual {
+                presentAlert(
+                    title: l10n.upToDateAlertTitle,
+                    message: l10n.updateUpToDateMessage(version: version.description)
+                )
+            }
+        case .failed(let message):
+            AppLogger.error("Update check failed: \(message)")
+            if manual {
+                presentAlert(
+                    title: l10n.updateFailedAlertTitle,
+                    message: l10n.updateFailedMessage(reason: message)
+                )
+            }
+        }
+    }
+
+    private func presentAlert(
+        title: String,
+        message: String,
+        primaryTitle: String? = nil,
+        primaryAction: (() -> Void)? = nil
+    ) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        if let primaryTitle {
+            alert.addButton(withTitle: primaryTitle)
+            alert.addButton(withTitle: L10n.current.cancel)
+        } else {
+            alert.addButton(withTitle: L10n.current.okButton)
+        }
+        let response = alert.runModal()
+        if response == .alertFirstButtonReturn, let primaryAction {
+            primaryAction()
+        }
+    }
+
+    // MARK: - 备份期间防睡眠
+
+    private func updateBackupActivity() {
+        guard !isRunningTests else { return }
+        if diskStatus.isBackupInProgress {
+            if backupActivity == nil {
+                backupActivity = ProcessInfo.processInfo.beginActivity(
+                    options: [.idleSystemSleepDisabled, .userInitiated],
+                    reason: "Time Machine backup in progress"
+                )
+                AppLogger.notice("Preventing idle sleep during backup")
+            }
+        } else {
+            endBackupActivity()
+        }
+    }
+
+    private func endBackupActivity() {
+        guard let backupActivity else { return }
+        ProcessInfo.processInfo.endActivity(backupActivity)
+        self.backupActivity = nil
+        AppLogger.notice("Ended backup sleep-prevention activity")
+    }
+
+    // MARK: - 备份超期
+
+    private func checkStaleBackup(now: Date = .now) async {
+        guard !isRunningTests, Settings.notificationsEnabled else { return }
+        guard !diskStatus.isBackupInProgress, let days = staleDays else { return }
+        if let last = Settings.lastStaleNotificationDate, now.timeIntervalSince(last) < 24 * 3600 {
+            return
+        }
+        Settings.lastStaleNotificationDate = now
+        let name = destination?.name ?? L10n.current.backupVolumeFallbackName
+        let text = L10n.current.staleBackupNotification(days: days, destinationName: name)
+        notificationService()?.post(
+            id: "stale-backup",
+            title: text.title,
+            body: text.body,
+            userInfo: ["open": "selfcheck"]
+        )
+        AppLogger.notice("Sent stale backup notification (\(days) day(s))")
+    }
+
+    // MARK: - 快捷指令（App Intents）
+
+    func intentBackUpNow() async -> String {
+        let l10n = L10n.current
+        await refresh()
+        guard destination != nil else {
+            return l10n.intentNoDestination
+        }
+        guard diskStatus.canStartBackup else {
+            return l10n.intentCannotBackupNow(status: diskStatus.statusText())
+        }
+        let started = await startBackup(isAutomatic: false)
+        if started {
+            return l10n.intentBackupStarted
+        }
+        let reason = lastFailure.map { l10n.failureMenuTitle(code: $0.code, detail: $0.detail) }
+            ?? l10n.failureMenuTitle(code: .backupStartFailed)
+        return l10n.intentBackupFailed(reason: reason)
+    }
+
+    func intentUnlockBackupVolume() async -> String {
+        let l10n = L10n.current
+        await refresh()
+        guard let destination else {
+            return l10n.intentNoDestination
+        }
+        guard let uuid = Settings.volumeUUIDs[destination.id], !uuid.isEmpty else {
+            recordFailure(.volumeUUIDUnknown)
+            return l10n.intentUnlockFailed(reason: l10n.failureMenuTitle(code: .volumeUUIDUnknown))
+        }
+        let unlocked = await performUnlock(
+            uuid: uuid,
+            destinationID: destination.id,
+            volumeName: currentVolume?.volumeName ?? destination.name,
+            pendingAction: .unlockOnly,
+            presentPassphraseOnMissing: false
+        )
+        await refresh()
+        if unlocked {
+            return l10n.intentUnlocked
+        }
+        let reason = lastFailure.map { l10n.failureMenuTitle(code: $0.code, detail: $0.detail) }
+            ?? l10n.failureMenuTitle(code: .unlockFailed)
+        return l10n.intentUnlockFailed(reason: reason)
+    }
+
+    func intentEjectBackupVolume() async -> String {
+        let l10n = L10n.current
+        await refresh()
+        guard let destination else {
+            return l10n.intentNoDestination
+        }
+        let mountedPath = currentVolume?.isMounted == true ? currentVolume?.mountPoint : nil
+        guard let path = mountedPath ?? destination.mountPoint, !path.isEmpty else {
+            return l10n.intentNothingToEject
+        }
+        let ejected = await eject(path)
+        if ejected {
+            return l10n.intentEjectSucceeded
+        }
+        let reason = lastFailure.map { l10n.failureMenuTitle(code: $0.code, detail: $0.detail) }
+            ?? l10n.failureMenuTitle(code: .ejectFailed)
+        return l10n.intentEjectFailed(reason: reason)
+    }
+
+    func intentStatusSummary() async -> String {
+        await refresh()
+        let l10n = L10n.current
+        guard let destination else {
+            return l10n.intentNoDestination
+        }
+        var lines = [diskStatus.title(destinationName: destination.name)]
+        if let latest = TimeMachine.schedule(for: destination.id).lastBackupDate {
+            lines.append(l10n.latestBackup(date: latest))
+        }
+        if let failure = lastFailure {
+            lines.append(l10n.failureMenuTitle(code: failure.code, detail: failure.detail))
+        }
+        return lines.joined(separator: "\n")
     }
 
     // MARK: - 完全磁盘访问权限
@@ -397,6 +1255,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 菜单项标题带「未授权」提示
         permissionsItem.title = status == .denied ? L10n.current.permissionsMenuItemDenied : L10n.current.permissionsMenuItem
         permissionController?.update(status: status, showsLater: permissionWindowShowsLater)
+        // 授权恢复后清除因沙箱被拒导致的失败提示
+        if status == .granted, lastFailure?.code == .sandboxDenied {
+            clearFailure()
+        }
         guard promptIfNeeded, status == .denied, !Settings.suppressFullDiskAccessPrompt else { return }
         showPermissionWindow(showsLater: true)
     }
@@ -438,6 +1300,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sender.state = Settings.isDisabled ? .on : .off
     }
 
+    @objc private func toggleKeepMounted(_ sender: NSMenuItem) {
+        Settings.keepMountedAfterBackup.toggle()
+        sender.state = Settings.keepMountedAfterBackup ? .on : .off
+    }
+
     @objc private func backUpNow(_ sender: NSMenuItem) {
         Task { [weak self] in
             guard let self else { return }
@@ -445,12 +1312,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// 手动解锁并挂载加密卷，不启动备份。复用 Disk.mount 的同一解锁路径。
+    /// 手动解锁并挂载加密卷，不启动备份。
     @objc private func unlockVolume(_ sender: NSMenuItem) {
         Task { [weak self] in
-            guard let self, let destination else { return }
-            guard let uuid = Settings.volumeUUIDs[destination.id] else { return }
-            _ = await Disk.mount(uuid)
+            await self?.unlockCurrentVolume()
+        }
+    }
+
+    @objc private func showPassphraseWindow(_ sender: NSMenuItem) {
+        showPassphraseWindowForCurrentVolume()
+    }
+
+    @objc private func ejectNow(_ sender: NSMenuItem) {
+        Task { [weak self] in
+            await self?.ejectCurrentVolume()
+        }
+    }
+
+    private func ejectCurrentVolume() async {
+        let mountedPath = currentVolume?.isMounted == true ? currentVolume?.mountPoint : nil
+        guard let path = mountedPath ?? destination?.mountPoint, !path.isEmpty else { return }
+        await eject(path)
+    }
+
+    @objc private func unlockOtherDestination(_ sender: NSMenuItem) {
+        guard let destinationID = sender.representedObject as? String,
+              let uuid = Settings.volumeUUIDs[destinationID], !uuid.isEmpty else {
+            return
+        }
+        let volumeName = otherSnapshots.first(where: { $0.destination.id == destinationID })?.volume?.volumeName
+        Task { [weak self] in
+            guard let self else { return }
+            await performUnlock(
+                uuid: uuid,
+                destinationID: destinationID,
+                volumeName: volumeName,
+                pendingAction: .unlockOnly,
+                presentPassphraseOnMissing: true
+            )
             await refresh()
         }
     }
@@ -460,7 +1359,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sender.state = Settings.isLaunchAtLoginEnabled ? .on : .off
     }
 
-    /// 切换界面语言：写入偏好后立即刷新菜单、状态文案与权限窗口。
+    @objc private func toggleNotifications(_ sender: NSMenuItem) {
+        Settings.notificationsEnabled.toggle()
+        sender.state = Settings.notificationsEnabled ? .on : .off
+        if Settings.notificationsEnabled {
+            notificationService()?.requestAuthorizationIfNeeded()
+        }
+    }
+
+    @objc private func toggleCheckUpdatesOnLaunch(_ sender: NSMenuItem) {
+        Settings.checkForUpdatesOnLaunch.toggle()
+        sender.state = Settings.checkForUpdatesOnLaunch ? .on : .off
+        if Settings.checkForUpdatesOnLaunch {
+            scheduleUpdateCheckOnLaunch()
+        } else {
+            launchUpdateTask?.cancel()
+            launchUpdateTask = nil
+        }
+    }
+
+    @objc private func checkForUpdatesAction(_ sender: NSMenuItem) {
+        Task { [weak self] in
+            await self?.checkForUpdates(manual: true)
+        }
+    }
+
+    /// 切换界面语言：写入偏好后立即刷新菜单、状态文案与各已打开窗口。
     @objc private func selectLanguage(_ sender: NSMenuItem) {
         guard let rawValue = sender.representedObject as? String, let language = AppLanguage(rawValue: rawValue) else {
             return
@@ -469,6 +1393,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         applyLocalization()
         applyStatusTitles()
         permissionController?.updateLocalization()
+        failureController?.updateLocalization()
+        selfCheckController?.updateLocalization()
+        passphraseController?.updateLocalization()
         // 日期等本地化文案由 refresh 再确认一次
         Task { [weak self] in
             guard let self else { return }
@@ -497,7 +1424,9 @@ extension AppDelegate: NSMenuDelegate {
             while !Task.isCancelled {
                 guard let self else { return }
                 await refresh()
-                try? await Task.sleep(for: Self.menuRefreshInterval)
+                // 备份中保持 1s 刷新以实时更新进度；静止态降为 3s，减少 fork 次数。
+                let interval = MenuPollingInterval.interval(isBackupInProgress: self.diskStatus.isBackupInProgress)
+                try? await Task.sleep(for: interval)
             }
         }
     }
@@ -520,6 +1449,35 @@ extension AppDelegate: NSMenuItemValidation {
                   !uuid.isEmpty,
                   uuid == currentVolume?.volumeUUID,
                   currentVolume?.isEncryptedLocked == true
+            else {
+                return false
+            }
+            return true
+        case #selector(AppDelegate.showPassphraseWindow(_:)):
+            guard let destination,
+                  let uuid = Settings.volumeUUIDs[destination.id],
+                  !uuid.isEmpty,
+                  currentVolume?.volumeUUID == uuid,
+                  currentVolume?.isEncryptedLocked == true
+            else {
+                return false
+            }
+            return true
+        case #selector(AppDelegate.ejectNow(_:)):
+            guard currentVolume?.isMounted == true,
+                  !diskStatus.isBackupInProgress,
+                  diskStatus != .startingBackup
+            else {
+                return false
+            }
+            return true
+        case #selector(AppDelegate.unlockOtherDestination(_:)):
+            guard let destinationID = menuItem.representedObject as? String,
+                  let snapshot = otherSnapshots.first(where: { $0.destination.id == destinationID }),
+                  let uuid = Settings.volumeUUIDs[destinationID],
+                  !uuid.isEmpty,
+                  snapshot.volume?.volumeUUID == uuid,
+                  snapshot.volume?.isEncryptedLocked == true
             else {
                 return false
             }

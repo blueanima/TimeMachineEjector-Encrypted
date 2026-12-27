@@ -114,10 +114,41 @@ enum TimeMachine {
 
     /// `isAutomatic` なら `--auto` で、システムのスケジュールのバックアップに近いモードで始める。
     /// その場合 backupd が状況（電源など）を見て始めないことがある。
-    static func startBackup(isAutomatic: Bool) async {
+    @discardableResult
+    static func startBackup(isAutomatic: Bool) async -> Bool {
         let result = isAutomatic ? await Command.tmutil("startbackup", "--auto") : await Command.tmutil("startbackup")
-        guard let result, !result.isSuccess else { return }
-        Logger.app.error("tmutil startbackup failed (\(result.exitStatus)): \(result.errorOutput, privacy: .public)")
+        guard let result else {
+            Logger.app.error("Couldn't run tmutil startbackup")
+            return false
+        }
+        guard result.isSuccess else {
+            Logger.app.error("tmutil startbackup failed (\(result.exitStatus)): \(result.errorOutput, privacy: .public)")
+            return false
+        }
+        // 备份状态即将变化，失效 status/destinationinfo 等只读缓存，确保下一次 refresh 读到最新状态。
+        Command.invalidateCache()
+        return true
+    }
+}
+
+/// 备份超期判定：超过 max(2 × 间隔, 7 天) 视为超期，返回超过的整天数（向下取整，至少 1）。
+enum BackupFreshness {
+    static func staleThreshold(interval: TimeInterval) -> TimeInterval {
+        max(interval * 2, 7 * 86_400)
+    }
+
+    static func staleDays(lastBackup: Date?, interval: TimeInterval, now: Date, calendar: Calendar = .current) -> Int? {
+        guard let lastBackup else {
+            return nil
+        }
+        let elapsed = now.timeIntervalSince(lastBackup)
+        let threshold = staleThreshold(interval: interval)
+        guard elapsed > threshold else {
+            return nil
+        }
+        let over = elapsed - threshold
+        let days = Int(floor(over / 86_400))
+        return max(1, days)
     }
 }
 

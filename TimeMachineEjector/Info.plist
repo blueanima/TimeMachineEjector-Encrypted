@@ -4,5 +4,16 @@
 <dict>
 	<key>LSUIElement</key>
 	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.blueanima.TimeMachineEjectorEncrypted</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>tmejector</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

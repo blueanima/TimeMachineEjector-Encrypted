@@ -469,13 +469,13 @@ final class EncryptedVolumeMountTests: XCTestCase {
     }
 }
 
-private struct Invocation: Equatable, Sendable {
+struct Invocation: Equatable, Sendable {
     let executable: String
     let arguments: [String]
     let stdin: Data?
 }
 
-private final class LogRecorder: @unchecked Sendable {
+final class LogRecorder: @unchecked Sendable {
     private let lock = OSAllocatedUnfairLock(initialState: [String]())
 
     func record(_ message: String) {
@@ -487,7 +487,7 @@ private final class LogRecorder: @unchecked Sendable {
     }
 }
 
-private final class CommandMock: CommandExecuting, @unchecked Sendable {
+final class CommandMock: CommandExecuting, @unchecked Sendable {
     struct Response {
         let match: @Sendable (String, [String]) -> Bool
         let handle: @Sendable (Data?) -> CommandResult?

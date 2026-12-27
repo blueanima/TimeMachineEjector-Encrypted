@@ -25,6 +25,24 @@
 		5AA1C0DE000000000000000E /* BackupDiskStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE000000000000000D /* BackupDiskStatus.swift */; };
 		5AC4DA7427149B2200B9F3B2 /* TimeMachine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AC4DA7327149B2200B9F3B2 /* TimeMachine.swift */; };
 		5AC4DA7627149E1200B9F3B2 /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AC4DA7527149E1200B9F3B2 /* Settings.swift */; };
+		5AA1C0DE0000000000000102 /* BackupFailure.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000101 /* BackupFailure.swift */; };
+		5AA1C0DE0000000000000104 /* FailureGuideWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000103 /* FailureGuideWindowController.swift */; };
+		5AA1C0DE0000000000000106 /* SelfCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000105 /* SelfCheck.swift */; };
+		5AA1C0DE0000000000000108 /* SelfCheckWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000107 /* SelfCheckWindowController.swift */; };
+		5AA1C0DE000000000000010A /* PassphraseWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000109 /* PassphraseWindowController.swift */; };
+		5AA1C0DE000000000000010C /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE000000000000010B /* KeychainStore.swift */; };
+		5AA1C0DE000000000000010E /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE000000000000010D /* NotificationService.swift */; };
+		5AA1C0DE0000000000000110 /* StatusIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE000000000000010F /* StatusIcon.swift */; };
+		5AA1C0DE0000000000000112 /* Diagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000111 /* Diagnostics.swift */; };
+		5AA1C0DE0000000000000114 /* UpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000113 /* UpdateChecker.swift */; };
+		5AA1C0DE0000000000000116 /* DeepLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000115 /* DeepLink.swift */; };
+		5AA1C0DE0000000000000118 /* CLI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000117 /* CLI.swift */; };
+		5AA1C0DE000000000000011A /* AppIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000119 /* AppIntents.swift */; };
+		5AA1C0DE0000000000000128 /* OtherDestinationMenuModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000127 /* OtherDestinationMenuModel.swift */; };
+		5AA1C0DE0000000000000122 /* V12FailureSelfCheckTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000121 /* V12FailureSelfCheckTests.swift */; };
+		5AA1C0DE0000000000000124 /* V12DiskKeychainTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000123 /* V12DiskKeychainTests.swift */; };
+		5AA1C0DE0000000000000126 /* V12MiscTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000125 /* V12MiscTests.swift */; };
+		5AA1C0DE000000000000012A /* V12PerformanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000129 /* V12PerformanceTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -68,6 +86,24 @@
 		5AA1C0DE000000000000000B /* Disk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Disk.swift; sourceTree = "<group>"; };
 		5AA1C0DE000000000000000D /* BackupDiskStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupDiskStatus.swift; sourceTree = "<group>"; };
 		5AA1C0DE0000000000000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		5AA1C0DE0000000000000101 /* BackupFailure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupFailure.swift; sourceTree = "<group>"; };
+		5AA1C0DE0000000000000103 /* FailureGuideWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FailureGuideWindowController.swift; sourceTree = "<group>"; };
+		5AA1C0DE0000000000000105 /* SelfCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfCheck.swift; sourceTree = "<group>"; };
+		5AA1C0DE0000000000000107 /* SelfCheckWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfCheckWindowController.swift; sourceTree = "<group>"; };
+		5AA1C0DE0000000000000109 /* PassphraseWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PassphraseWindowController.swift; sourceTree = "<group>"; };
+		5AA1C0DE000000000000010B /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
+		5AA1C0DE000000000000010D /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
+		5AA1C0DE000000000000010F /* StatusIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusIcon.swift; sourceTree = "<group>"; };
+		5AA1C0DE0000000000000111 /* Diagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Diagnostics.swift; sourceTree = "<group>"; };
+		5AA1C0DE0000000000000113 /* UpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateChecker.swift; sourceTree = "<group>"; };
+		5AA1C0DE0000000000000115 /* DeepLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepLink.swift; sourceTree = "<group>"; };
+		5AA1C0DE0000000000000117 /* CLI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLI.swift; sourceTree = "<group>"; };
+		5AA1C0DE0000000000000119 /* AppIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIntents.swift; sourceTree = "<group>"; };
+		5AA1C0DE0000000000000127 /* OtherDestinationMenuModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OtherDestinationMenuModel.swift; sourceTree = "<group>"; };
+		5AA1C0DE0000000000000121 /* V12FailureSelfCheckTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V12FailureSelfCheckTests.swift; sourceTree = "<group>"; };
+		5AA1C0DE0000000000000123 /* V12DiskKeychainTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V12DiskKeychainTests.swift; sourceTree = "<group>"; };
+		5AA1C0DE0000000000000125 /* V12MiscTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V12MiscTests.swift; sourceTree = "<group>"; };
+		5AA1C0DE0000000000000129 /* V12PerformanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V12PerformanceTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -128,6 +164,20 @@
 				5AA1C0DE0000000000000013 /* Localization.swift */,
 				5AA1C0DE0000000000000015 /* FullDiskAccess.swift */,
 				5AA1C0DE0000000000000017 /* PermissionWindowController.swift */,
+				5AA1C0DE0000000000000101 /* BackupFailure.swift */,
+				5AA1C0DE0000000000000103 /* FailureGuideWindowController.swift */,
+				5AA1C0DE0000000000000105 /* SelfCheck.swift */,
+				5AA1C0DE0000000000000107 /* SelfCheckWindowController.swift */,
+				5AA1C0DE0000000000000109 /* PassphraseWindowController.swift */,
+				5AA1C0DE000000000000010B /* KeychainStore.swift */,
+				5AA1C0DE000000000000010D /* NotificationService.swift */,
+				5AA1C0DE000000000000010F /* StatusIcon.swift */,
+				5AA1C0DE0000000000000111 /* Diagnostics.swift */,
+				5AA1C0DE0000000000000113 /* UpdateChecker.swift */,
+				5AA1C0DE0000000000000115 /* DeepLink.swift */,
+				5AA1C0DE0000000000000117 /* CLI.swift */,
+				5AA1C0DE0000000000000119 /* AppIntents.swift */,
+				5AA1C0DE0000000000000127 /* OtherDestinationMenuModel.swift */,
 				5A30BF67270A08CC000A97E2 /* Assets.xcassets */,
 				5AA1C0DE0000000000000001 /* AppIcon.icon */,
 				5A30BF69270A08CC000A97E2 /* MainMenu.xib */,
@@ -143,6 +193,10 @@
 				5A30BF75270A08CC000A97E2 /* TimeMachineEjectorTests.swift */,
 				5AA1C0DE0000000000000011 /* EncryptedVolumeMountTests.swift */,
 				5AA1C0DE0000000000000019 /* LocalizationTests.swift */,
+				5AA1C0DE0000000000000121 /* V12FailureSelfCheckTests.swift */,
+				5AA1C0DE0000000000000123 /* V12DiskKeychainTests.swift */,
+				5AA1C0DE0000000000000125 /* V12MiscTests.swift */,
+				5AA1C0DE0000000000000129 /* V12PerformanceTests.swift */,
 			);
 			path = TimeMachineEjectorTests;
 			sourceTree = "<group>";
@@ -297,6 +351,20 @@
 				5AA1C0DE0000000000000014 /* Localization.swift in Sources */,
 				5AA1C0DE0000000000000016 /* FullDiskAccess.swift in Sources */,
 				5AA1C0DE0000000000000018 /* PermissionWindowController.swift in Sources */,
+				5AA1C0DE0000000000000102 /* BackupFailure.swift in Sources */,
+				5AA1C0DE0000000000000104 /* FailureGuideWindowController.swift in Sources */,
+				5AA1C0DE0000000000000106 /* SelfCheck.swift in Sources */,
+				5AA1C0DE0000000000000108 /* SelfCheckWindowController.swift in Sources */,
+				5AA1C0DE000000000000010A /* PassphraseWindowController.swift in Sources */,
+				5AA1C0DE000000000000010C /* KeychainStore.swift in Sources */,
+				5AA1C0DE000000000000010E /* NotificationService.swift in Sources */,
+				5AA1C0DE0000000000000110 /* StatusIcon.swift in Sources */,
+				5AA1C0DE0000000000000112 /* Diagnostics.swift in Sources */,
+				5AA1C0DE0000000000000114 /* UpdateChecker.swift in Sources */,
+				5AA1C0DE0000000000000116 /* DeepLink.swift in Sources */,
+				5AA1C0DE0000000000000118 /* CLI.swift in Sources */,
+				5AA1C0DE000000000000011A /* AppIntents.swift in Sources */,
+				5AA1C0DE0000000000000128 /* OtherDestinationMenuModel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -307,6 +375,10 @@
 				5A30BF76270A08CC000A97E2 /* TimeMachineEjectorTests.swift in Sources */,
 				5AA1C0DE0000000000000012 /* EncryptedVolumeMountTests.swift in Sources */,
 				5AA1C0DE000000000000001A /* LocalizationTests.swift in Sources */,
+				5AA1C0DE0000000000000122 /* V12FailureSelfCheckTests.swift in Sources */,
+				5AA1C0DE0000000000000124 /* V12DiskKeychainTests.swift in Sources */,
+				5AA1C0DE0000000000000126 /* V12MiscTests.swift in Sources */,
+				5AA1C0DE000000000000012A /* V12PerformanceTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -469,7 +541,7 @@
 				CODE_SIGN_ENTITLEMENTS = TimeMachineEjector/TimeMachineEjector.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				DEVELOPMENT_TEAM = RM386Z2XCL;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -483,7 +555,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blueanima.TimeMachineEjectorEncrypted;
 				PRODUCT_MODULE_NAME = TimeMachineEjector;
 				PRODUCT_NAME = "TimeMachineEjector Encrypted";
@@ -500,7 +572,7 @@
 				CODE_SIGN_ENTITLEMENTS = TimeMachineEjector/TimeMachineEjector.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				DEVELOPMENT_TEAM = RM386Z2XCL;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -514,7 +586,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blueanima.TimeMachineEjectorEncrypted;
 				PRODUCT_MODULE_NAME = TimeMachineEjector;
 				PRODUCT_NAME = "TimeMachineEjector Encrypted";
@@ -530,7 +602,7 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				DEVELOPMENT_TEAM = RM386Z2XCL;
 				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -539,7 +611,7 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blueanima.TimeMachineEjectorEncryptedTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -555,7 +627,7 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				DEVELOPMENT_TEAM = RM386Z2XCL;
 				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -564,7 +636,7 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blueanima.TimeMachineEjectorEncryptedTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -579,7 +651,7 @@
 				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				DEVELOPMENT_TEAM = RM386Z2XCL;
 				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -587,7 +659,7 @@
 					"@executable_path/../Frameworks",
 					"@loader_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blueanima.TimeMachineEjectorEncryptedUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -602,7 +674,7 @@
 				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				DEVELOPMENT_TEAM = RM386Z2XCL;
 				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -610,7 +682,7 @@
 					"@executable_path/../Frameworks",
 					"@loader_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blueanima.TimeMachineEjectorEncryptedUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;

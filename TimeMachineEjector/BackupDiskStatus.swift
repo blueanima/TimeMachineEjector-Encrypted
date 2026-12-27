@@ -111,6 +111,19 @@ enum BackupDiskStatus: Equatable {
         return l10n.encryptionStatus(name: name, locked: volume.isEncryptedLocked)
     }
 
+    /// 诊断信息中使用的英文规范名（不随界面语言变化）。
+    var diagnosticName: String {
+        switch self {
+        case .noDestination: "noDestination"
+        case .startingBackup: "startingBackup"
+        case .backingUp: "backingUp"
+        case .connected: "connected"
+        case .ejected: "ejected"
+        case .ejectFailed: "ejectFailed"
+        case .notConnected: "notConnected"
+        }
+    }
+
     private func description(_ l10n: L10n) -> String {
         switch self {
         case .noDestination:

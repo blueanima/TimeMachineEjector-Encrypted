@@ -4,13 +4,19 @@
 
 A tiny macOS menu bar utility that ejects your Time Machine backup disk once a backup finishes — and, when the backup target is an **encrypted APFS volume**, automatically reads the passphrase from your login keychain and unlocks/mounts it before the next backup. The whole loop — connect the disk → unlock → back up → auto-eject → unplug safely — runs without typing a passphrase.
 
-> A fork of [wata/TimeMachineEjector](https://github.com/wata/TimeMachineEjector) (v1.1.0, MIT). It keeps the upstream "eject after backup" behavior and adds encrypted-volume auto-unlock, English/Chinese language switching, and a Full Disk Access check with guided setup.
+> A fork of [wata/TimeMachineEjector](https://github.com/wata/TimeMachineEjector) (v1.1.0, MIT). It keeps the upstream "eject after backup" behavior and adds encrypted-volume auto-unlock, English/Chinese language switching, a Full Disk Access check with guided setup, visible failure reasons with guided fixes, a first-run self-check, system notifications, multi-destination support, and a URL scheme / command-line entry.
 
 ## Screenshots
 
 | 中文菜单 | English Menu |
 | --- | --- |
 | ![Chinese menu](screenshots/menu-zh.png) | ![English menu](screenshots/menu-en.png) |
+
+The **Run Self-Check…** menu item checks whether everything is ready (Full Disk Access, backup destination, volume UUID, keychain passphrase, unlock capability, launch at login, automatic backups):
+
+| Run Self-Check (English) | 运行自检（中文） |
+| --- | --- |
+| ![Self-check (English)](screenshots/selfcheck-en.png) | ![自检（中文）](screenshots/selfcheck-zh.png) |
 
 If Full Disk Access has not been granted, a guided window pops up at launch:
 
@@ -31,17 +37,25 @@ Once access is granted, the window status turns green automatically:
 - **Manual unlock**: the "Unlock and Mount Backup Volume" menu item only unlocks and mounts — it does not start a backup. Enabled only while the volume is ejected and encrypted-locked.
 - **Clear status at a glance**: backup state and percentage (`Backing Up… 42%`), latest backup time, and encryption status (`DATA: Encrypted · Locked`).
 - **Full Disk Access check & guided setup**: on launch the app checks whether Full Disk Access is granted. If not, a window explains why it is needed and walks through three steps, with a button that opens the exact System Settings page. Returning from System Settings refreshes the status to "Granted"; "Permissions…" in the menu opens the window at any time.
-- **English / Chinese switching**: "Language" in the menu offers Follow System / 简体中文 / English. Every menu item, status line, permission-window text, and date format updates immediately and the choice is persisted.
+- **Visible failure reasons**: when unlock/mount/eject fails, the menu shows the concrete reason (e.g. "Keychain passphrase missing", "Blocked by the privacy sandbox", "Another volume on the same disk is in use"), and clicking it opens a guide window with steps and a one-click action.
+- **First-run self-check**: "Run Self-Check…" verifies each requirement (Full Disk Access, destination, volume UUID, keychain passphrase, unlock, launch at login, automatic backups) and points out what is missing.
+- **Keychain passphrase recovery**: when the keychain has no passphrase for the backup volume, a secure input dialog appears; enter it once and it is verified and saved to the keychain, so automatic backups need no further typing.
+- **System notifications**: local notifications for backup finished / failed / overdue (switchable), tapping one opens the relevant guide.
+- **Progress & alert badge**: the menu bar icon shows the backup percentage (`42%`) and an alert badge on failure or overdue.
+- **Multiple destinations**: with more than one Time Machine destination, "Other Backup Volumes" lists each volume's state and manual unlock (automatic backups still target the current primary destination).
+- **English / Chinese switching**: "Language" in the menu offers Follow System / 简体中文 / English. Every menu item, status line, window text, and date format updates immediately and the choice is persisted.
+- **URL scheme & CLI**: supports `tmejector://backup|unlock|eject|status|selfcheck` and a `--cli` command-line entry for scripting and Shortcuts.
+- **Update check**: optional "Check for Updates on Launch" (off by default) or a manual "Check for Updates…" that queries GitHub Releases directly, with no third-party dependency.
 - **No auto-update**: the upstream Sparkle updater and appcast are removed, so this fork will not be overwritten by upstream releases.
 
 ## Download
 
-Get the latest build from [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) (current version: **v1.1.0**):
+Get the latest build from [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) (current version: **v1.2.0**):
 
 | File | Notes |
 | --- | --- |
-| [`TimeMachineEjector-Encrypted-v1.1.0.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.1.0/TimeMachineEjector-Encrypted-v1.1.0.dmg) | Recommended. Open it and drag the app into your Applications folder |
-| [`TimeMachineEjector-Encrypted-v1.1.0.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.1.0/TimeMachineEjector-Encrypted-v1.1.0.zip) | Unzips to `TimeMachineEjector Encrypted.app` |
+| [`TimeMachineEjector-Encrypted-v1.2.0.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.2.0/TimeMachineEjector-Encrypted-v1.2.0.dmg) | Recommended. Open it and drag the app into your Applications folder |
+| [`TimeMachineEjector-Encrypted-v1.2.0.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.2.0/TimeMachineEjector-Encrypted-v1.2.0.zip) | Unzips to `TimeMachineEjector Encrypted.app` |
 
 Requirements: macOS 13 or later (developed and tested on macOS 27.3 / Apple Silicon).
 
@@ -67,15 +81,26 @@ The menu bar icon (an external-drive symbol with a Time Machine badge while a ba
 | Menu item | Description |
 | --- | --- |
 | Disable Auto Eject | When ticked, all automatic eject and scheduled-backup logic is paused |
+| Keep Mounted After Backup | When ticked, the disk stays mounted after a backup finishes (handy for copying files) |
 | Back Up Now | Unlocks/mounts the volume first if it is ejected, then starts a backup |
 | Status line (indented) | e.g. `DATA: Not Connected`, `DATA: Ejected (Safe to Remove)`, `DATA: Backing Up… 42%`, `DATA: Mounted`, `DATA: Eject Failed` |
 | Latest backup | e.g. `Latest backup: Today at 12:57 AM`; the date format follows the UI language |
+| Backup overdue | highlighted when no backup for 7 days (or 2 backup intervals) |
 | Encrypted volume status | e.g. `DATA: Encrypted · Locked` / `DATA: Encrypted · Unlocked` (hidden for unencrypted volumes) |
+| Last failure | shows the most recent failure reason; clicking opens the guide window |
 | Unlock and Mount Backup Volume | Unlocks and mounts only — no backup; enabled only while the volume is ejected and encrypted-locked |
+| Enter Volume Password… | enter the passphrase once and save it to the keychain when it is missing |
+| Eject Now | manually eject the backup disk (only while mounted and not backing up) |
+| Other Backup Volumes ▸ | lists each destination's state and manual unlock when there are several |
 | Launch at Login | Start automatically after logging in |
+| Notifications | toggles backup-finished/failed/overdue notifications |
 | Permissions… | Opens the permission guide window; shows as "Permissions… (Not Granted)" when access is missing |
+| Run Self-Check… | verifies each requirement is ready |
+| Copy Diagnostics | copies a redacted diagnostic report (version / system / state / logs) to the clipboard |
 | Language ▸ | Follow System / 简体中文 / English |
-| About TimeMachineEjector Encrypted 1.1.0 | Opens the project's GitHub page |
+| Check for Updates… | manually check GitHub for a newer version |
+| Check for Updates on Launch | tick to check automatically at launch (off by default) |
+| About TimeMachineEjector Encrypted 1.2.0 | Opens the project's GitHub page |
 | Quit | Quits the app (⌘Q) |
 
 ### Language switching
@@ -90,6 +115,31 @@ Unlocking an encrypted volume with `diskutil apfs unlockVolume` requires Full Di
 - Tick **Don't Ask Again** in the guide window to skip the automatic prompt; you can still open it manually from **Permissions…** in the menu.
 - If Back Up Now or a manual unlock fails because of the sandbox, the guide window is also shown, so the failure is not mistaken for a wrong passphrase.
 
+### URL scheme & command line
+
+Once installed, operations can be triggered via URL scheme (macOS registers it via LaunchServices after the app is opened from Finder once):
+
+```
+open "tmejector://backup"      # back up now
+open "tmejector://unlock"      # unlock and mount the backup volume
+open "tmejector://eject"       # eject now
+open "tmejector://status"      # copy diagnostics
+open "tmejector://selfcheck"   # run self-check
+```
+
+Or run the executable with `--cli` (no menu, no dialogs, no notifications):
+
+```sh
+"/Applications/TimeMachineEjector Encrypted.app/Contents/MacOS/TimeMachineEjector Encrypted" --cli status
+"/Applications/TimeMachineEjector Encrypted.app/Contents/MacOS/TimeMachineEjector Encrypted" --cli backup
+"/Applications/TimeMachineEjector Encrypted.app/Contents/MacOS/TimeMachineEjector Encrypted" --cli unlock
+"/Applications/TimeMachineEjector Encrypted.app/Contents/MacOS/TimeMachineEjector Encrypted" --cli eject
+"/Applications/TimeMachineEjector Encrypted.app/Contents/MacOS/TimeMachineEjector Encrypted" --cli version
+"/Applications/TimeMachineEjector Encrypted.app/Contents/MacOS/TimeMachineEjector Encrypted" --cli help
+```
+
+`status` is read-only. Passphrases are never passed on the command line (and there is no `password` command).
+
 ## How It Works
 
 1. Before a backup the app runs `diskutil mount <volume UUID>`. If that fails and `diskutil info -plist` reports the volume as `FileVault`/`Encryption` and `Locked`, it enters the unlock flow.
@@ -100,13 +150,13 @@ Unlocking an encrypted volume with `diskutil apfs unlockVolume` requires Full Di
 
 ## Build & Test
 
-Requires macOS 13 or later and Xcode. Bundle id `com.blueanima.TimeMachineEjectorEncrypted`, display name `TimeMachineEjector Encrypted`, version `1.1.0`.
+Requires macOS 13 or later and Xcode. Bundle id `com.blueanima.TimeMachineEjectorEncrypted`, display name `TimeMachineEjector Encrypted`, version `1.2.0`.
 
 ```sh
 # Build
 xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
 
-# Run unit tests (59 tests: parsing, bilingual status/text, encrypted unlock, three-state permission probe, migration, persistence)
+# Run unit tests (132 tests: parsing, bilingual status/text, encrypted unlock, three-state permission probe, migration, persistence, failure guide, self-check, notifications, update check, URL scheme, CLI, performance cache)
 xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
 ```
 
@@ -152,6 +202,18 @@ No. It only mounts/unlocks and ejects volumes, and calls `tmutil` to query statu
 - No telemetry and no auto-update component.
 
 ## Changelog
+
+### v1.2.0 — 2026-12-27
+
+- Added visible failure reasons: when unlock/mount/eject fails, the menu shows the concrete reason and clicking it opens a guide window with steps and a one-click action (11 failure types).
+- Added a first-run self-check ("Run Self-Check…") that verifies Full Disk Access, destination, volume UUID, keychain passphrase, unlock, launch at login, and automatic backups.
+- Added keychain passphrase recovery: when the keychain has no passphrase, a secure dialog enters it once, verifies it, and saves it so automatic backups need no further typing.
+- Added system notifications (backup finished / failed / overdue, switchable) that open the relevant guide when tapped.
+- Added menu bar progress percentage with an alert badge, backup-overdue reminders, multi-destination "Other Backup Volumes", and safe-eject hints listing other volumes in use.
+- Added "Eject Now", "Keep Mounted After Backup", redacted diagnostics copy, and an update check (manual / on-launch, off by default).
+- Added a URL scheme (`tmejector://`), App Intents (Shortcuts), and a `--cli` command-line entry.
+- Performance: idle menu polling throttled, short-lived cache for read-only commands, and de-bounced extra-destination queries.
+- Unit tests expanded to 132.
 
 ### v1.1.0 — 2026-12-27
 
