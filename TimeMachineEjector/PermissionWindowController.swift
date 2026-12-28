@@ -219,9 +219,10 @@ final class PermissionReturnWatcher {
     typealias Polling = @MainActor (_ interval: TimeInterval, _ handler: @escaping @MainActor () -> Void) -> (@MainActor () -> Void)
 
     /// 系统设置（macOS 13 及更高，含 macOS 26）的 bundle id。
-    static let systemSettingsBundleID = "com.apple.systempreferences"
+    /// `nonisolated`：供 init 默认参数与 Sendable 通知闭包直接引用，避免主 actor 隔离警告。
+    nonisolated static let systemSettingsBundleID = "com.apple.systempreferences"
     /// 轮询间隔：1 秒，足以在用户授权后立刻刷新且开销可忽略。
-    static let defaultPollInterval: TimeInterval = 1.0
+    nonisolated static let defaultPollInterval: TimeInterval = 1.0
 
     private let pollInterval: TimeInterval
     private let statusProvider: StatusProvider
@@ -278,8 +279,13 @@ final class PermissionReturnWatcher {
     }
 
     /// 同步外部刷新到的状态，避免下一次轮询把同一变化再上报一次。
+    /// 外部已确认授权到位（`.granted`）时顺带停止轮询，避免权限窗口仍开着时后台空转；
+    /// 这里只停轮询，不触发刷新/置前回调（刷新由调用方自己完成）。
     func record(status: FullDiskAccessStatus) {
         lastKnownStatus = status
+        if status == .granted {
+            stopPollingOnly()
+        }
     }
 
     /// 停止全部监听与轮询（权限引导窗口关闭、应用退出时调用）。

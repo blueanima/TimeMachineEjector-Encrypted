@@ -606,6 +606,35 @@ final class V12MiscTests: XCTestCase {
         XCTAssertEqual(harness.foregroundCount, 0)
     }
 
+    /// 外部刷新已确认授权到位（record(.granted)）时停止轮询，且不触发额外刷新/置前回调；
+    /// record(.denied) 不改变轮询状态。
+    @MainActor
+    func testRecordGrantedStopsPollingWithoutCallbacks() {
+        let harness = PermissionWatcherHarness(status: .denied)
+        let watcher = harness.makeWatcher()
+        watcher.startWatching(initialStatus: .denied)
+        XCTAssertTrue(watcher.isPolling)
+
+        // record(.denied) 不改变轮询状态
+        watcher.record(status: .denied)
+        XCTAssertTrue(watcher.isPolling)
+        XCTAssertEqual(harness.pollingStopCount, 0)
+        XCTAssertEqual(harness.refreshCount, 0)
+
+        // record(.granted)：停止轮询，但不产生额外回调（刷新由调用方自己完成）
+        watcher.record(status: .granted)
+        XCTAssertFalse(watcher.isPolling, "外部已确认授权到位后不应继续空转轮询")
+        XCTAssertEqual(harness.pollingStopCount, 1)
+        XCTAssertEqual(harness.refreshCount, 0)
+        XCTAssertEqual(harness.foregroundCount, 0)
+        XCTAssertTrue(watcher.isObservingTermination, "退出监听保留到窗口关闭/应用退出")
+
+        // 已停止后迟到的 tick 不再产生动作
+        harness.setStatus(.granted)
+        harness.tick()
+        XCTAssertEqual(harness.refreshCount, 0)
+    }
+
     /// 系统设置 bundle id 为 macOS 13+（含 macOS 26）的 com.apple.systempreferences。
     func testSystemSettingsBundleIdentifier() {
         XCTAssertEqual(PermissionReturnWatcher.systemSettingsBundleID, "com.apple.systempreferences")
