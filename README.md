@@ -156,7 +156,7 @@ open "tmejector://selfcheck"   # 运行自检
 # 构建
 xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
 
-# 运行单元测试（142 项：解析、状态与文案双语、加密卷解锁与钥匙串值格式兼容、权限三态、迁移与持久化、失败引导、自检、通知、更新检查、URL scheme、CLI、性能缓存）
+# 运行单元测试（152 项：解析、状态与文案双语、加密卷解锁与钥匙串值格式兼容、权限三态、迁移与持久化、失败引导、自检、通知、更新检查、URL scheme、CLI、性能缓存）
 xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
 ```
 
@@ -210,7 +210,8 @@ xcrun xctest "build/Build/Products/Debug/TimeMachineEjector Encrypted.app/Conten
 - 形似十六进制的正常口令（如 `12345678`、`deadbeef`）不再有被误解码的风险：条目 description 是唯一的值格式判据。
 - 兼容 v1.2.0 补录写入的钥匙串条目（值以 hex 文本保存）：读取时自动解码使用，用户补录时自动升级为原始字节格式，**无需任何手动操作**；Finder/系统写入的条目按原始字节直接使用。
 - 修复向 `diskutil` 写入口令时子进程提前退出可能触发 SIGPIPE 导致应用退出的问题（`F_SETNOSIGPIPE`）。
-- 单元测试增至 142 项。
+- 修复权限引导窗口的「打开系统设置」：退出或关闭系统设置后，应用与权限窗口自动回到前台并即时刷新授权状态（不再依赖不会触发的应用激活通知；通知 + 轮询兜底）。
+- 单元测试增至 152 项。
 
 ### v1.2.0 — 2026-12-27
 

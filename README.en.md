@@ -156,7 +156,7 @@ Requires macOS 13 or later and Xcode. Bundle id `com.blueanima.TimeMachineEjecto
 # Build
 xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
 
-# Run unit tests (142 tests: parsing, bilingual status/text, encrypted unlock & keychain value-format compatibility, three-state permission probe, migration, persistence, failure guide, self-check, notifications, update check, URL scheme, CLI, performance cache)
+# Run unit tests (152 tests: parsing, bilingual status/text, encrypted unlock & keychain value-format compatibility, three-state permission probe, migration, persistence, failure guide, self-check, notifications, update check, URL scheme, CLI, performance cache)
 xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
 ```
 
@@ -211,7 +211,8 @@ Security and correctness fixes:
 - Passphrases that merely look like hex (e.g. `12345678`, `deadbeef`) can no longer be mis-decoded: the item description is the sole determinant of the value format.
 - Compatible with keychain entries saved by the v1.2.0 recovery dialog (values stored as hex text): they are decoded automatically on read and upgraded to raw bytes the next time the passphrase is re-entered — **no manual action needed**. Finder/system-created entries are used as raw bytes directly.
 - Fixed a crash where an early-exiting `diskutil` child process could raise SIGPIPE while the passphrase was being written to stdin (`F_SETNOSIGPIPE`).
-- Unit tests expanded to 142.
+- Fixed the permission guide window's "Open System Settings": after System Settings quits or its window closes, the app and guide window return to the foreground automatically and refresh the authorization status (no longer relying on an activation notification that never fires; notification plus polling fallback).
+- Unit tests expanded to 152.
 
 ### v1.2.0 — 2026-12-27
 

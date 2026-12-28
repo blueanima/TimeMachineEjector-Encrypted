@@ -470,4 +470,198 @@ final class V12MiscTests: XCTestCase {
         XCTAssertTrue(unknown.contains("Unknown command: bogus"))
         XCTAssertTrue(unknown.contains("Usage"))
     }
+
+    // MARK: - PermissionReturnWatcher（关闭系统设置后自动回到前台并刷新权限状态）
+
+    /// 系统设置退出通知触发刷新与置前；已授权后停止轮询但保留退出监听（等待窗口关闭时统一注销）。
+    @MainActor
+    func testSystemSettingsExitRefreshesAndBringsAppToFront() {
+        let harness = PermissionWatcherHarness(status: .denied)
+        let watcher = harness.makeWatcher()
+
+        watcher.startWatching(initialStatus: .denied)
+        XCTAssertTrue(watcher.isObservingTermination)
+        XCTAssertTrue(watcher.isPolling)
+        XCTAssertEqual(harness.terminationRegistrations, 1)
+        XCTAssertEqual(harness.pollingRegistrations, 1)
+
+        harness.setStatus(.granted)
+        harness.triggerSystemSettingsExit()
+
+        XCTAssertEqual(harness.refreshCount, 1, "退出系统设置后必须刷新权限状态")
+        XCTAssertEqual(harness.foregroundCount, 1, "退出系统设置后必须把应用/权限窗口带回前台")
+        XCTAssertFalse(watcher.isPolling, "已授权后无需继续轮询")
+        XCTAssertTrue(watcher.isObservingTermination, "退出监听保留到窗口关闭/应用退出时统一注销")
+        XCTAssertEqual(harness.pollingStopCount, 1)
+    }
+
+    /// 系统设置只关窗口不退出进程：轮询兜底发现 denied→granted，刷新并置前，随后停止轮询。
+    @MainActor
+    func testPollingDetectsGrantedAndBringsAppToFront() {
+        let harness = PermissionWatcherHarness(status: .denied)
+        let watcher = harness.makeWatcher()
+        watcher.startWatching(initialStatus: .denied)
+
+        // 状态未变化：轮询不产生任何回调，继续轮询
+        harness.tick()
+        XCTAssertEqual(harness.refreshCount, 0)
+        XCTAssertEqual(harness.foregroundCount, 0)
+        XCTAssertTrue(watcher.isPolling)
+
+        harness.setStatus(.granted)
+        harness.tick()
+
+        XCTAssertEqual(harness.refreshCount, 1)
+        XCTAssertEqual(harness.foregroundCount, 1)
+        XCTAssertFalse(watcher.isPolling, "授权到位后停止轮询")
+        XCTAssertTrue(watcher.isObservingTermination)
+    }
+
+    /// 轮询发现状态变化但尚未授权（如 unknown→denied）：只刷新，不置前，继续轮询。
+    @MainActor
+    func testPollingRefreshOnlyWhenStillNotGranted() {
+        let harness = PermissionWatcherHarness(status: .unknown)
+        let watcher = harness.makeWatcher()
+        watcher.startWatching(initialStatus: .unknown)
+
+        harness.setStatus(.denied)
+        harness.tick()
+
+        XCTAssertEqual(harness.refreshCount, 1)
+        XCTAssertEqual(harness.foregroundCount, 0, "未授权时不抢焦点")
+        XCTAssertTrue(watcher.isPolling)
+
+        // 同一状态再次轮询不重复刷新
+        harness.tick()
+        XCTAssertEqual(harness.refreshCount, 1)
+    }
+
+    /// 窗口关闭（onClose → stop）后停止轮询并注销系统设置退出监听，不留泄漏。
+    @MainActor
+    func testStopCancelsPollingAndObserver() {
+        let harness = PermissionWatcherHarness(status: .denied)
+        let watcher = harness.makeWatcher()
+        watcher.startWatching(initialStatus: .denied)
+
+        watcher.stop()
+
+        XCTAssertFalse(watcher.isPolling)
+        XCTAssertFalse(watcher.isObservingTermination)
+        XCTAssertEqual(harness.pollingStopCount, 1)
+        XCTAssertEqual(harness.terminationStopCount, 1)
+
+        // 已注销的退出回调不再产生任何动作
+        harness.triggerSystemSettingsExit()
+        harness.tick()
+        XCTAssertEqual(harness.refreshCount, 0)
+        XCTAssertEqual(harness.foregroundCount, 0)
+    }
+
+    /// 重复点击「打开系统设置」不重复注册监听与轮询；stop 之后再次点击可重新开始。
+    @MainActor
+    func testRepeatedStartWatchingDoesNotRegisterTwice() {
+        let harness = PermissionWatcherHarness(status: .denied)
+        let watcher = harness.makeWatcher()
+
+        watcher.startWatching(initialStatus: .denied)
+        watcher.startWatching(initialStatus: .denied)
+        watcher.startWatching(initialStatus: .denied)
+
+        XCTAssertEqual(harness.terminationRegistrations, 1, "重复点击不得重复注册退出监听")
+        XCTAssertEqual(harness.pollingRegistrations, 1, "重复点击不得重复启动轮询")
+        XCTAssertEqual(harness.pollingStopCount, 0)
+
+        watcher.stop()
+        watcher.startWatching(initialStatus: .denied)
+        XCTAssertEqual(harness.terminationRegistrations, 2, "stop 后再次点击需重新注册")
+        XCTAssertEqual(harness.pollingRegistrations, 2)
+    }
+
+    /// 系统设置退出时仍未授权：刷新并置前，但继续轮询兜底（用户可能马上回来授权）。
+    @MainActor
+    func testSystemSettingsExitWhileStillDeniedKeepsPolling() {
+        let harness = PermissionWatcherHarness(status: .denied)
+        let watcher = harness.makeWatcher()
+        watcher.startWatching(initialStatus: .denied)
+
+        harness.triggerSystemSettingsExit()
+
+        XCTAssertEqual(harness.refreshCount, 1)
+        XCTAssertEqual(harness.foregroundCount, 1)
+        XCTAssertTrue(watcher.isPolling)
+    }
+
+    /// 应用内其他入口已刷新过状态（record）时，轮询不重复上报同一变化。
+    @MainActor
+    func testRecordSuppressesDuplicateRefresh() {
+        let harness = PermissionWatcherHarness(status: .denied)
+        let watcher = harness.makeWatcher()
+        watcher.startWatching(initialStatus: .denied)
+
+        watcher.record(status: .granted)
+        harness.setStatus(.granted)
+        harness.tick()
+
+        XCTAssertEqual(harness.refreshCount, 0)
+        XCTAssertEqual(harness.foregroundCount, 0)
+    }
+
+    /// 系统设置 bundle id 为 macOS 13+（含 macOS 26）的 com.apple.systempreferences。
+    func testSystemSettingsBundleIdentifier() {
+        XCTAssertEqual(PermissionReturnWatcher.systemSettingsBundleID, "com.apple.systempreferences")
+        XCTAssertEqual(PermissionReturnWatcher.defaultPollInterval, 1.0)
+    }
+}
+
+/// `PermissionReturnWatcher` 单测夹具：用闭包注入手动触发的「系统设置退出」与轮询，
+/// 不依赖真实 `NSWorkspace` 通知与真实计时器。
+@MainActor
+private final class PermissionWatcherHarness {
+    private(set) var status: FullDiskAccessStatus
+    private(set) var refreshCount = 0
+    private(set) var foregroundCount = 0
+    private(set) var terminationRegistrations = 0
+    private(set) var pollingRegistrations = 0
+    private(set) var terminationStopCount = 0
+    private(set) var pollingStopCount = 0
+
+    private var terminationHandler: (@MainActor () -> Void)?
+    private var pollingHandler: (@MainActor () -> Void)?
+
+    init(status: FullDiskAccessStatus) {
+        self.status = status
+    }
+
+    func setStatus(_ status: FullDiskAccessStatus) {
+        self.status = status
+    }
+
+    func makeWatcher() -> PermissionReturnWatcher {
+        PermissionReturnWatcher(
+            pollInterval: 1.0,
+            statusProvider: { [weak self] in self?.status ?? .unknown },
+            observeTermination: { [weak self] handler in
+                guard let self else { return {} }
+                self.terminationRegistrations += 1
+                self.terminationHandler = handler
+                return { [weak self] in self?.terminationStopCount += 1 }
+            },
+            startPolling: { [weak self] _, handler in
+                guard let self else { return {} }
+                self.pollingRegistrations += 1
+                self.pollingHandler = handler
+                return { [weak self] in self?.pollingStopCount += 1 }
+            },
+            onRefresh: { [weak self] in self?.refreshCount += 1 },
+            onReturnToForeground: { [weak self] in self?.foregroundCount += 1 }
+        )
+    }
+
+    func triggerSystemSettingsExit() {
+        terminationHandler?()
+    }
+
+    func tick() {
+        pollingHandler?()
+    }
 }

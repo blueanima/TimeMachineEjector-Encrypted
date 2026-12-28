@@ -87,6 +87,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var permissionWindowShowsLater = false
     private var activationObserver: NSObjectProtocol?
     private var permissionDeniedObserver: NSObjectProtocol?
+    /// 监听系统设置退出与权限状态变化，把应用与权限引导窗口自动带回前台。
+    private var permissionReturnWatcher: PermissionReturnWatcher?
 
     // MARK: v1.2 状态
     /// 最近一次失败（启动时从 Settings 恢复）。
@@ -162,6 +164,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             handleDeepLink(command)
         }
+    }
+
+    /// 应用退出时注销权限返回监听的观察者与定时器，避免泄漏。
+    func applicationWillTerminate(_ notification: Notification) {
+        permissionReturnWatcher?.stop()
     }
 
     private func handleDeepLink(_ command: DeepLinkCommand) {
@@ -1251,6 +1258,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AppLogger.notice("Full disk access status changed to \(status.logName)")
         }
         fullDiskAccessStatus = status
+        // 同步给返回监听，避免下一次轮询把同一变化重复上报
+        permissionReturnWatcher?.record(status: status)
         // 菜单项标题带「未授权」提示
         permissionsItem.title = status == .denied ? L10n.current.permissionsMenuItemDenied : L10n.current.permissionsMenuItem
         permissionController?.update(status: status, showsLater: permissionWindowShowsLater)
@@ -1272,6 +1281,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             updateFullDiskAccess(promptIfNeeded: false)
         }
+        controller.onClose = { [weak self] in
+            // 窗口关闭后停止返回监听与轮询，避免泄漏与空转
+            self?.permissionReturnWatcher?.stop()
+        }
         permissionController = controller
         permissionWindowShowsLater = showsLater
         controller.update(status: fullDiskAccessStatus, showsLater: showsLater)
@@ -1285,10 +1298,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for string in SystemSettingsLink.fullDiskAccessURLs {
             guard let url = URL(string: string) else { continue }
             if NSWorkspace.shared.open(url) {
+                // 系统设置可能已在运行：退出或仅关闭窗口后，应用与权限引导窗口需要自动回到前台并刷新状态
+                startWatchingForPermissionReturn()
                 return
             }
         }
         AppLogger.error("Couldn't open System Settings for Full Disk Access")
+    }
+
+    /// 开始监听系统设置退出（通知）与权限状态变化（轮询兜底）。
+    /// 应用是 LSUIElement 菜单栏程序，系统设置关闭后不会自动激活本应用，
+    /// 因此不能只依赖 `didBecomeActive`。
+    private func startWatchingForPermissionReturn() {
+        let watcher = permissionReturnWatcher ?? PermissionReturnWatcher(
+            statusProvider: { FullDiskAccess.status() },
+            onRefresh: { [weak self] in
+                self?.updateFullDiskAccess(promptIfNeeded: false)
+            },
+            onReturnToForeground: { [weak self] in
+                self?.bringPermissionFlowToFront()
+            }
+        )
+        permissionReturnWatcher = watcher
+        // 重复点击「打开系统设置」时复用同一监听与轮询，不重复注册
+        watcher.startWatching(initialStatus: fullDiskAccessStatus)
+    }
+
+    /// 把应用与权限引导窗口带回前台（`makeKeyAndOrderFront` 仅在引导窗口存在时调用）。
+    private func bringPermissionFlowToFront() {
+        NSApp.activate(ignoringOtherApps: true)
+        permissionController?.window?.makeKeyAndOrderFront(nil)
     }
 
     // MARK: - 菜单动作
