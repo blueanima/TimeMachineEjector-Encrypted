@@ -83,6 +83,7 @@
 | 禁用自动卸载 | 勾选后不执行任何自动卸载与定时备份逻辑 |
 | 备份后保持挂载 | 勾选后备份完成不自动卸载，便于临时拷贝文件 |
 | 立即备份 | 备份卷已卸载时先解锁/挂载再启动备份 |
+| 进入时间机器 | 打开系统 Time Machine 浏览界面（时间轴 + 恢复文件）：已挂载时直接进入；未挂载时先解锁/挂载，成功后再进入 |
 | 状态行（缩进） | 如 `DATA：未连接`、`DATA：已卸载（可安全拔出）`、`DATA：正在备份… 42%`、`DATA：已挂载`、`DATA：卸载失败` |
 | 最近备份 | 如 `最近备份：今天 00:57`，日期格式跟随界面语言 |
 | 备份超期提醒 | 超过 7 天（或 2 个备份间隔）未备份时高亮提示 |
@@ -156,7 +157,7 @@ open "tmejector://selfcheck"   # 运行自检
 # 构建
 xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
 
-# 运行单元测试（153 项：解析、状态与文案双语、加密卷解锁与钥匙串值格式兼容、权限三态、迁移与持久化、失败引导、自检、通知、更新检查、URL scheme、CLI、性能缓存）
+# 运行单元测试（168 项：解析、状态与文案双语、加密卷解锁与钥匙串值格式兼容、权限三态、迁移与持久化、失败引导、自检、通知、更新检查、URL scheme、CLI、性能缓存、进入时间机器入口）
 xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
 ```
 

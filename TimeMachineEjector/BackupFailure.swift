@@ -56,11 +56,12 @@ struct FailureGuide: Equatable {
     let primaryButtonTitle: String?
 }
 
-/// 密码补录流程的上下文：补录成功后是仅解锁，还是继续发起备份。
+/// 密码补录流程的上下文：补录成功后是仅解锁、继续发起备份，还是进入 Time Machine。
 struct PendingUnlock: Equatable {
     enum Action: Equatable {
         case unlockOnly
         case backup
+        case enterTimeMachine
     }
 
     let destinationID: String
@@ -73,6 +74,30 @@ struct PendingUnlock: Equatable {
         self.volumeUUID = volumeUUID
         self.volumeName = volumeName
         self.action = action
+    }
+}
+
+extension PendingUnlock {
+    /// 口令补录成功后的后续动作。
+    enum FollowUp: Equatable {
+        /// 仅解锁，不做其它事。
+        case none
+        /// 立即开始备份。
+        case startBackup
+        /// 进入 Time Machine 浏览界面。
+        case openTimeMachine
+    }
+
+    /// 该补录上下文对应的后续动作。
+    var followUp: FollowUp {
+        switch action {
+        case .unlockOnly:
+            .none
+        case .backup:
+            .startBackup
+        case .enterTimeMachine:
+            .openTimeMachine
+        }
     }
 }
 

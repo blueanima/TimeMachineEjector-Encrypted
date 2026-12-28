@@ -83,6 +83,7 @@ The menu bar icon (an external-drive symbol with a Time Machine badge while a ba
 | Disable Auto Eject | When ticked, all automatic eject and scheduled-backup logic is paused |
 | Keep Mounted After Backup | When ticked, the disk stays mounted after a backup finishes (handy for copying files) |
 | Back Up Now | Unlocks/mounts the volume first if it is ejected, then starts a backup |
+| Enter Time Machine | Opens the system Time Machine browser (timeline + file restore): enters directly when the volume is mounted; when ejected, unlocks/mounts it first and enters once it is mounted |
 | Status line (indented) | e.g. `DATA: Not Connected`, `DATA: Ejected (Safe to Remove)`, `DATA: Backing Up… 42%`, `DATA: Mounted`, `DATA: Eject Failed` |
 | Latest backup | e.g. `Latest backup: Today at 12:57 AM`; the date format follows the UI language |
 | Backup overdue | highlighted when no backup for 7 days (or 2 backup intervals) |
@@ -156,7 +157,7 @@ Requires macOS 13 or later and Xcode. Bundle id `com.blueanima.TimeMachineEjecto
 # Build
 xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
 
-# Run unit tests (153 tests: parsing, bilingual status/text, encrypted unlock & keychain value-format compatibility, three-state permission probe, migration, persistence, failure guide, self-check, notifications, update check, URL scheme, CLI, performance cache)
+# Run unit tests (168 tests: parsing, bilingual status/text, encrypted unlock & keychain value-format compatibility, three-state permission probe, migration, persistence, failure guide, self-check, notifications, update check, URL scheme, CLI, performance cache, Enter Time Machine entry)
 xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
 ```
 

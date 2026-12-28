@@ -43,6 +43,8 @@
 		5AA1C0DE0000000000000124 /* V12DiskKeychainTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000123 /* V12DiskKeychainTests.swift */; };
 		5AA1C0DE0000000000000126 /* V12MiscTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000125 /* V12MiscTests.swift */; };
 		5AA1C0DE000000000000012A /* V12PerformanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000129 /* V12PerformanceTests.swift */; };
+		5AA1C0DE000000000000012C /* EnterTimeMachine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE000000000000012B /* EnterTimeMachine.swift */; };
+		5AA1C0DE000000000000012E /* V13EnterTimeMachineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE000000000000012D /* V13EnterTimeMachineTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -104,6 +106,8 @@
 		5AA1C0DE0000000000000123 /* V12DiskKeychainTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V12DiskKeychainTests.swift; sourceTree = "<group>"; };
 		5AA1C0DE0000000000000125 /* V12MiscTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V12MiscTests.swift; sourceTree = "<group>"; };
 		5AA1C0DE0000000000000129 /* V12PerformanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V12PerformanceTests.swift; sourceTree = "<group>"; };
+		5AA1C0DE000000000000012B /* EnterTimeMachine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnterTimeMachine.swift; sourceTree = "<group>"; };
+		5AA1C0DE000000000000012D /* V13EnterTimeMachineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V13EnterTimeMachineTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -178,6 +182,7 @@
 				5AA1C0DE0000000000000117 /* CLI.swift */,
 				5AA1C0DE0000000000000119 /* AppIntents.swift */,
 				5AA1C0DE0000000000000127 /* OtherDestinationMenuModel.swift */,
+				5AA1C0DE000000000000012B /* EnterTimeMachine.swift */,
 				5A30BF67270A08CC000A97E2 /* Assets.xcassets */,
 				5AA1C0DE0000000000000001 /* AppIcon.icon */,
 				5A30BF69270A08CC000A97E2 /* MainMenu.xib */,
@@ -197,6 +202,7 @@
 				5AA1C0DE0000000000000123 /* V12DiskKeychainTests.swift */,
 				5AA1C0DE0000000000000125 /* V12MiscTests.swift */,
 				5AA1C0DE0000000000000129 /* V12PerformanceTests.swift */,
+				5AA1C0DE000000000000012D /* V13EnterTimeMachineTests.swift */,
 			);
 			path = TimeMachineEjectorTests;
 			sourceTree = "<group>";
@@ -365,6 +371,7 @@
 				5AA1C0DE0000000000000118 /* CLI.swift in Sources */,
 				5AA1C0DE000000000000011A /* AppIntents.swift in Sources */,
 				5AA1C0DE0000000000000128 /* OtherDestinationMenuModel.swift in Sources */,
+				5AA1C0DE000000000000012C /* EnterTimeMachine.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -379,6 +386,7 @@
 				5AA1C0DE0000000000000124 /* V12DiskKeychainTests.swift in Sources */,
 				5AA1C0DE0000000000000126 /* V12MiscTests.swift in Sources */,
 				5AA1C0DE000000000000012A /* V12PerformanceTests.swift in Sources */,
+				5AA1C0DE000000000000012E /* V13EnterTimeMachineTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

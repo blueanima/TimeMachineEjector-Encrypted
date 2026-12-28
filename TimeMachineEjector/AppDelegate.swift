@@ -46,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let disableAutoEjectItem = NSMenuItem()
     private let keepMountedItem = NSMenuItem()
     private let backUpNowItem = NSMenuItem()
+    private let enterTimeMachineItem = NSMenuItem()
     private let diskItem = NSMenuItem()
     private let latestBackupItem = NSMenuItem()
     private let staleBackupItem = NSMenuItem()
@@ -100,6 +101,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pendingUnlock: PendingUnlock?
     /// 密码写入实现（单测可替换为 mock）。
     private var passphraseWriter: any PassphraseWriting = SecurityKeychainWriter()
+    /// 打开 Time Machine 浏览界面的实现。默认走 `NSWorkspace` 启动系统 App；
+    /// 单测可替换为替身，避免真的打开界面。
+    var timeMachineOpener: @MainActor () -> Void = AppDelegate.openTimeMachineApp
     private var userNotificationService: UserNotificationService?
     private var failureNotificationTimes: [String: Date] = [:]
     private var backupFinishedNotified = false
@@ -269,6 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         disableAutoEjectItem.action = #selector(AppDelegate.toggleDisable(_:))
         keepMountedItem.action = #selector(AppDelegate.toggleKeepMounted(_:))
         backUpNowItem.action = #selector(AppDelegate.backUpNow(_:))
+        enterTimeMachineItem.action = #selector(AppDelegate.enterTimeMachine(_:))
         staleBackupItem.action = #selector(AppDelegate.showSelfCheck(_:))
         failureItem.action = #selector(AppDelegate.showFailureGuide(_:))
         unlockItem.action = #selector(AppDelegate.unlockVolume(_:))
@@ -285,7 +290,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quitItem.action = #selector(AppDelegate.quit(_:))
         quitItem.keyEquivalent = "q"
         let targetedItems: [NSMenuItem] = [
-            disableAutoEjectItem, keepMountedItem, backUpNowItem, staleBackupItem, failureItem,
+            disableAutoEjectItem, keepMountedItem, backUpNowItem, enterTimeMachineItem, staleBackupItem, failureItem,
             unlockItem, enterPassphraseItem, ejectNowItem, otherDestinationsItem, launchAtLoginItem,
             notificationsItem, permissionsItem, selfCheckItem, copyDiagnosticsItem,
             checkForUpdatesItem, checkUpdatesOnLaunchItem, aboutItem, quitItem,
@@ -309,6 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(keepMountedItem)
         menu.addItem(.separator())
         menu.addItem(backUpNowItem)
+        menu.addItem(enterTimeMachineItem)
         menu.addItem(diskItem)
         menu.addItem(latestBackupItem)
         menu.addItem(staleBackupItem)
@@ -347,6 +353,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         keepMountedItem.title = l10n.keepMountedAfterBackup
         keepMountedItem.state = Settings.keepMountedAfterBackup ? .on : .off
         backUpNowItem.title = l10n.backUpNow
+        enterTimeMachineItem.title = l10n.enterTimeMachine
         unlockItem.title = l10n.unlockAndMountVolume
         enterPassphraseItem.title = l10n.enterPassphraseMenu
         ejectNowItem.title = l10n.ejectNow
@@ -873,9 +880,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // 解锁成功后卷状态已变化，强制下一次刷新重新查询附加目的地。
             lastOtherQueryKey = nil
             await refresh()
-            if pending.action == .backup {
-                await startBackup(isAutomatic: false)
-            }
+            // 补录成功后按上下文继续：仅解锁 / 立即备份 / 进入 Time Machine。
+            await EnterTimeMachine.performFollowUp(
+                pending.followUp,
+                open: { [weak self] in self?.timeMachineOpener() },
+                startBackup: { [weak self] in await self?.startBackup(isAutomatic: false) }
+            )
             return saved ? .success : .saveFailed
         case .incorrect:
             AppLogger.notice("Passphrase unlock failed: incorrect passphrase")
@@ -1350,6 +1360,71 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// 进入 Time Machine 浏览界面（时间轴 + 恢复文件）。
+    @objc private func enterTimeMachine(_ sender: NSMenuItem) {
+        Task { [weak self] in
+            await self?.enterTimeMachineFlow()
+        }
+    }
+
+    /// 「进入时间机器」入口判定所需的当前状态快照。
+    private var enterTimeMachineContext: EnterTimeMachine.Context {
+        EnterTimeMachine.Context(
+            destination: destination,
+            volume: currentVolume,
+            diskStatus: diskStatus,
+            volumeUUID: destination.flatMap { Settings.volumeUUIDs[$0.id] }
+        )
+    }
+
+    /// 进入 Time Machine 浏览界面：备份卷已挂载时直接进入；已卸载但可识别时先解锁/挂载，成功后再进入。
+    /// 实测备份卷未挂载时 Time Machine.app 不显示界面（进程随即退出），所以必须先确保挂载。
+    private func enterTimeMachineFlow() async {
+        let plan = EnterTimeMachine.plan(enterTimeMachineContext)
+        let outcome = await EnterTimeMachine.perform(
+            plan: plan,
+            open: { [weak self] in self?.timeMachineOpener() },
+            unlock: { [weak self] uuid, destinationID in
+                guard let self else { return false }
+                let volumeName = self.currentVolume?.volumeName ?? self.destination?.name
+                // 复用既有解锁/挂载流程：失败时记录原因，钥匙串缺密码/不可读时弹出补录窗口
+                let mounted = await self.performUnlock(
+                    uuid: uuid,
+                    destinationID: destinationID,
+                    volumeName: volumeName,
+                    pendingAction: .enterTimeMachine,
+                    presentPassphraseOnMissing: true
+                )
+                await self.refresh()
+                return mounted
+            }
+        )
+        // 只记录路径与结果，不含卷密码或钥匙串内容
+        switch outcome {
+        case .unavailable:
+            Logger.app.notice("Enter Time Machine skipped: no usable backup volume")
+        case .opened:
+            Logger.app.notice("Entered Time Machine browser")
+        case .notOpened:
+            Logger.app.notice("Enter Time Machine skipped: backup volume wasn't mounted")
+        }
+    }
+
+    /// 通过 `NSWorkspace` 打开系统 Time Machine 浏览界面（时间轴 + 恢复文件）。
+    @MainActor
+    static func openTimeMachineApp() {
+        let url = URL(fileURLWithPath: EnterTimeMachine.appPath)
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, error in
+            if let error {
+                AppLogger.error("Couldn't open Time Machine: \(error.localizedDescription)")
+            } else {
+                AppLogger.notice("Opened Time Machine browser")
+            }
+        }
+    }
+
     /// 手动解锁并挂载加密卷，不启动备份。
     @objc private func unlockVolume(_ sender: NSMenuItem) {
         Task { [weak self] in
@@ -1480,6 +1555,11 @@ extension AppDelegate: NSMenuItemValidation {
         switch menuItem.action {
         case #selector(AppDelegate.backUpNow(_:)):
             return diskStatus.canStartBackup
+        case #selector(AppDelegate.enterTimeMachine(_:)):
+            // 已挂载（含卸载失败、备份中）可直接进入；已卸载但记录过卷 UUID 时可先解锁/挂载再进入；
+            // 无备份目的地、未连接、或缺少卷 UUID 时禁用。判定集中在 EnterTimeMachine.plan，
+            // 与点击后的行为保持同一套语义。
+            return EnterTimeMachine.isEnabled(enterTimeMachineContext)
         case #selector(AppDelegate.unlockVolume(_:)):
             guard diskStatus == .ejected,
                   let destination,

@@ -115,6 +115,11 @@ struct L10n: Equatable {
         isChinese ? "立即备份" : "Back Up Now"
     }
 
+    /// 「进入时间机器」入口：打开系统 Time Machine 浏览界面（时间轴 + 恢复文件）。
+    var enterTimeMachine: String {
+        isChinese ? "进入时间机器" : "Enter Time Machine"
+    }
+
     var unlockAndMountVolume: String {
         isChinese ? "解锁并挂载备份卷" : "Unlock and Mount Backup Volume"
     }
@@ -855,6 +860,8 @@ struct L10n: Equatable {
             return base
         case .backup:
             return base + pick("保存后将立即开始备份。", " The backup starts right after it is saved.")
+        case .enterTimeMachine:
+            return base + pick("保存后将立即进入时间机器。", " Time Machine opens right after it is saved.")
         }
     }
 
