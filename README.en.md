@@ -50,12 +50,12 @@ Once access is granted, the window status turns green automatically:
 
 ## Download
 
-Get the latest build from [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) (current version: **v1.2.1**):
+Get the latest build from [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) (current version: **v1.3.0**):
 
 | File | Notes |
 | --- | --- |
-| [`TimeMachineEjector-Encrypted-v1.2.1.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.2.1/TimeMachineEjector-Encrypted-v1.2.1.dmg) | Recommended. Open it and drag the app into your Applications folder |
-| [`TimeMachineEjector-Encrypted-v1.2.1.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.2.1/TimeMachineEjector-Encrypted-v1.2.1.zip) | Unzips to `TimeMachineEjector Encrypted.app` |
+| [`TimeMachineEjector-Encrypted-v1.3.0.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.0/TimeMachineEjector-Encrypted-v1.3.0.dmg) | Recommended. Open it and drag the app into your Applications folder |
+| [`TimeMachineEjector-Encrypted-v1.3.0.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.0/TimeMachineEjector-Encrypted-v1.3.0.zip) | Unzips to `TimeMachineEjector Encrypted.app` |
 
 Requirements: macOS 13 or later (developed and tested on macOS 27.3 / Apple Silicon).
 
@@ -101,7 +101,7 @@ The menu bar icon (an external-drive symbol with a Time Machine badge while a ba
 | Language ▸ | Follow System / 简体中文 / English |
 | Check for Updates… | manually check GitHub for a newer version |
 | Check for Updates on Launch | tick to check automatically at launch (off by default) |
-| About TimeMachineEjector Encrypted 1.2.1 | Opens the project's GitHub page |
+| About TimeMachineEjector Encrypted 1.3.0 | Opens the project's GitHub page |
 | Quit | Quits the app (⌘Q) |
 
 ### Language switching
@@ -151,7 +151,7 @@ Or run the executable with `--cli` (no menu, no dialogs, no notifications):
 
 ## Build & Test
 
-Requires macOS 13 or later and Xcode. Bundle id `com.blueanima.TimeMachineEjectorEncrypted`, display name `TimeMachineEjector Encrypted`, version `1.2.1`.
+Requires macOS 13 or later and Xcode. Bundle id `com.blueanima.TimeMachineEjectorEncrypted`, display name `TimeMachineEjector Encrypted`, version `1.3.0`.
 
 ```sh
 # Build
@@ -203,6 +203,16 @@ No. It only mounts/unlocks and ejects volumes, and calls `tmutil` to query statu
 - No telemetry and no auto-update component.
 
 ## Changelog
+
+### v1.3.0 — 2026-12-28
+
+New feature:
+
+- New "Enter Time Machine" menu item (right after "Back Up Now"): when the backup volume is mounted, clicking it opens the system Time Machine browser (timeline + file restore) directly.
+- When the backup volume is "Ejected (Safe to Remove)" or encrypted-and-locked, clicking it unlocks and mounts the volume first and enters the browser right after the mount succeeds; if the mount fails, the failure is recorded as usual and nothing opens.
+- When the keychain has no passphrase or the entry is unreadable, the existing passphrase recovery dialog is shown; once saved, Time Machine opens automatically.
+- The item is greyed out when no backup disk is configured, the backup disk isn't connected, or the backup volume UUID hasn't been recorded yet.
+- Unit tests expanded to 168.
 
 ### v1.2.1 — 2026-12-28
 

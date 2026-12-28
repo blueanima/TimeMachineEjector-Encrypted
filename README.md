@@ -50,12 +50,12 @@
 
 ## 下载
 
-从 [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) 下载最新版本（当前 **v1.2.1**）：
+从 [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) 下载最新版本（当前 **v1.3.0**）：
 
 | 文件 | 说明 |
 | --- | --- |
-| [`TimeMachineEjector-Encrypted-v1.2.1.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.2.1/TimeMachineEjector-Encrypted-v1.2.1.dmg) | 推荐。打开后把应用拖入「应用程序」文件夹即可 |
-| [`TimeMachineEjector-Encrypted-v1.2.1.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.2.1/TimeMachineEjector-Encrypted-v1.2.1.zip) | 解压后得到 `TimeMachineEjector Encrypted.app` |
+| [`TimeMachineEjector-Encrypted-v1.3.0.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.0/TimeMachineEjector-Encrypted-v1.3.0.dmg) | 推荐。打开后把应用拖入「应用程序」文件夹即可 |
+| [`TimeMachineEjector-Encrypted-v1.3.0.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.0/TimeMachineEjector-Encrypted-v1.3.0.zip) | 解压后得到 `TimeMachineEjector Encrypted.app` |
 
 系统要求：macOS 13 及以上（在 macOS 27.3 / Apple Silicon 上开发与实测）。
 
@@ -101,7 +101,7 @@
 | 语言 ▸ | 跟随系统 / 简体中文 / English |
 | 检查更新… | 手动检查 GitHub 是否有新版本 |
 | 启动时检查更新 | 勾选后启动时自动检查（默认关闭） |
-| 关于 TimeMachineEjector Encrypted 1.2.1 | 打开项目 GitHub 页面 |
+| 关于 TimeMachineEjector Encrypted 1.3.0 | 打开项目 GitHub 页面 |
 | 退出 | 退出应用（⌘Q） |
 
 ### 语言切换
@@ -151,7 +151,7 @@ open "tmejector://selfcheck"   # 运行自检
 
 ## 构建与测试
 
-需要 macOS 13 及以上、Xcode。bundle id 为 `com.blueanima.TimeMachineEjectorEncrypted`，显示名为 `TimeMachineEjector Encrypted`，版本 `1.2.1`。
+需要 macOS 13 及以上、Xcode。bundle id 为 `com.blueanima.TimeMachineEjectorEncrypted`，显示名为 `TimeMachineEjector Encrypted`，版本 `1.3.0`。
 
 ```sh
 # 构建
@@ -202,6 +202,16 @@ xcrun xctest "build/Build/Products/Debug/TimeMachineEjector Encrypted.app/Conten
 - 应用不收集遥测，也不含自动更新组件。
 
 ## 更新日志
+
+### v1.3.0 — 2026-12-28
+
+新增功能：
+
+- 新增「进入时间机器」菜单项（紧跟「立即备份」）：备份卷已挂载时点击直接进入系统 Time Machine 浏览界面（时间轴 + 恢复文件）。
+- 备份卷处于「已卸载（可安全拔出）」或加密锁定状态时，点击会先自动解锁并挂载，挂载成功后自动进入浏览界面；挂载失败则照常记录失败原因且不打开。
+- 钥匙串缺密码或条目不可读时，弹出既有的密码补录窗口；补录保存成功后自动进入时间机器。
+- 未配置备份盘、备份盘未连接、或尚未记录备份卷 UUID 时，入口置灰不可用。
+- 单元测试增至 168 项。
 
 ### v1.2.1 — 2026-12-28
 
