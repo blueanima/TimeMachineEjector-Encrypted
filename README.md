@@ -50,12 +50,12 @@
 
 ## 下载
 
-从 [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) 下载最新版本（当前 **v1.2.0**）：
+从 [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) 下载最新版本（当前 **v1.2.1**）：
 
 | 文件 | 说明 |
 | --- | --- |
-| [`TimeMachineEjector-Encrypted-v1.2.0.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.2.0/TimeMachineEjector-Encrypted-v1.2.0.dmg) | 推荐。打开后把应用拖入「应用程序」文件夹即可 |
-| [`TimeMachineEjector-Encrypted-v1.2.0.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.2.0/TimeMachineEjector-Encrypted-v1.2.0.zip) | 解压后得到 `TimeMachineEjector Encrypted.app` |
+| [`TimeMachineEjector-Encrypted-v1.2.1.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.2.1/TimeMachineEjector-Encrypted-v1.2.1.dmg) | 推荐。打开后把应用拖入「应用程序」文件夹即可 |
+| [`TimeMachineEjector-Encrypted-v1.2.1.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.2.1/TimeMachineEjector-Encrypted-v1.2.1.zip) | 解压后得到 `TimeMachineEjector Encrypted.app` |
 
 系统要求：macOS 13 及以上（在 macOS 27.3 / Apple Silicon 上开发与实测）。
 

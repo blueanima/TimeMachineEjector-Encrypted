@@ -50,12 +50,12 @@ Once access is granted, the window status turns green automatically:
 
 ## Download
 
-Get the latest build from [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) (current version: **v1.2.0**):
+Get the latest build from [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) (current version: **v1.2.1**):
 
 | File | Notes |
 | --- | --- |
-| [`TimeMachineEjector-Encrypted-v1.2.0.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.2.0/TimeMachineEjector-Encrypted-v1.2.0.dmg) | Recommended. Open it and drag the app into your Applications folder |
-| [`TimeMachineEjector-Encrypted-v1.2.0.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.2.0/TimeMachineEjector-Encrypted-v1.2.0.zip) | Unzips to `TimeMachineEjector Encrypted.app` |
+| [`TimeMachineEjector-Encrypted-v1.2.1.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.2.1/TimeMachineEjector-Encrypted-v1.2.1.dmg) | Recommended. Open it and drag the app into your Applications folder |
+| [`TimeMachineEjector-Encrypted-v1.2.1.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.2.1/TimeMachineEjector-Encrypted-v1.2.1.zip) | Unzips to `TimeMachineEjector Encrypted.app` |
 
 Requirements: macOS 13 or later (developed and tested on macOS 27.3 / Apple Silicon).
 
