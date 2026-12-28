@@ -143,8 +143,8 @@ open "tmejector://selfcheck"   # 运行自检
 ## 工作方式
 
 1. 备份前尝试 `diskutil mount <卷 UUID>`；若失败且 `diskutil info -plist` 显示卷为 `FileVault`/`Encryption` 且 `Locked`，进入解锁流程。
-2. 用 `security find-generic-password -s <卷 UUID> -a <卷 UUID> -w` 读取密码（失败时按卷名与 `Encrypted Volume Password` 描述回退查询）。
-3. 读取结果若为偶数长度十六进制文本，按十六进制解码为原始字节（保留 NUL 等任意字节）；否则按 UTF-8 原文使用。
+2. 通过 Security.framework 的 `SecItemCopyMatching` 直接读取登录钥匙串（优先按 `service`/`account` = 卷 UUID，找不到时按卷名与 `Encrypted Volume Password` 描述回退），授权属于本 app 而非 `/usr/bin/security`。首次读取该钥匙串条目时 macOS 可能弹出权限请求，选择「始终允许」即可让后续自动备份无感解锁。
+3. 读取结果直接是原始 `Data`，不做十六进制解码：`12345678`、`deadbeef` 这类可打印口令按原文逐字节发送，NUL 等二进制字节同样完整保留。
 4. 通过 stdin 把原始字节传给 `diskutil apfs unlockVolume <卷 UUID> -stdinpassphrase`（不经过命令行参数，不落盘）。
 5. 重新读取卷信息确认 `MountPoint` 非空后才开始备份；备份结束后卸载整个物理盘，卷回到锁定状态。
 
@@ -156,11 +156,11 @@ open "tmejector://selfcheck"   # 运行自检
 # 构建
 xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
 
-# 运行单元测试（132 项：解析、状态与文案双语、加密卷解锁、权限三态、迁移与持久化、失败引导、自检、通知、更新检查、URL scheme、CLI、性能缓存）
+# 运行单元测试（135 项：解析、状态与文案双语、加密卷解锁、权限三态、迁移与持久化、失败引导、自检、通知、更新检查、URL scheme、CLI、性能缓存）
 xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
 ```
 
-单元测试使用 mock 的 `diskutil` / `security` 输出与注入的权限探测闭包，不接触真实磁盘、钥匙串或系统权限。
+单元测试使用 mock 的 `diskutil` 输出、注入的钥匙串访问与权限探测闭包，不接触真实磁盘、钥匙串或系统权限。
 
 若本机 Xcode 的测试宿主连接挂起，可先 `xcodebuild ... -scheme TimeMachineEjector -configuration Debug -derivedDataPath build build-for-testing`，再直接运行产出的测试包：
 
@@ -189,7 +189,7 @@ xcrun xctest "build/Build/Products/Debug/TimeMachineEjector Encrypted.app/Conten
 「立即备份」仅在备份卷已连接且处于「已挂载」「已卸载（可安全拔出）」或「卸载失败」状态时可用。若解锁失败，本次备份会中止；未授权时会弹出权限引导窗口，卷未连接时状态行显示「未连接」。
 
 **为什么需要先在 Finder 里「记住密码」？**
-应用不保存密码，也不弹密码输入框；它只读取登录钥匙串中由 Finder 写入的那条密码记录。
+应用不保存密码，也不弹密码输入框；它只读取登录钥匙串中由 Finder 写入的那条密码记录（若确实没有，可通过「输入卷密码…」补录）。首次访问该条目时 macOS 会弹权限请求，请选择「始终允许」授权给本应用，而不是 `/usr/bin/security`。
 
 **应用会修改我的备份数据或格式化磁盘吗？**
 不会。应用只执行挂载/解锁与卸载操作，并调用 `tmutil` 查看状态与启动备份。

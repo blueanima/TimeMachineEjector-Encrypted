@@ -3,11 +3,12 @@
 //  TimeMachineEjectorTests
 //
 //  v1.2：Disk.mountResult 各分支、钥匙串三态/写入/校验、按口令解锁、同盘其它卷解析。
-//  全部通过 mock diskutil/security，不触碰真实磁盘与钥匙串。
+//  全部通过 mock diskutil 与注入的 KeychainAccessing，不触碰真实磁盘与钥匙串。
 //
 
 import Foundation
 import os
+import Security
 import XCTest
 @testable import TimeMachineEjector
 
@@ -21,43 +22,45 @@ final class V12DiskKeychainTests: XCTestCase {
     func testMountResultPlainSuccessReturnsNil() async {
         let uuid = Self.uuid
         let mock = CommandMock()
+        let keychain = KeychainAccessMock()
         mock.add(.init(match: { $0 == "/usr/sbin/diskutil" && $1 == ["mount", uuid] }) { _ in
             Self.result(0, output: "Mounted disk5s2")
         })
 
-        let failure = await Command.withExecutor(mock) { await Disk.mountResult(uuid) }
+        let failure = await Command.withExecutor(mock) { await Disk.mountResult(uuid, keychainAccess: keychain) }
         XCTAssertNil(failure)
-        let ok = await Command.withExecutor(mock) { await Disk.mount(uuid) }
+        let ok = await Command.withExecutor(mock) { await Disk.mount(uuid, keychainAccess: keychain) }
         XCTAssertTrue(ok)
         XCTAssertEqual(mock.invocations.map(\.arguments), [["mount", uuid], ["mount", uuid]])
+        XCTAssertTrue(keychain.lookups.isEmpty)
     }
 
     func testMountResultPlainMountFailedNonEncrypted() async {
         let uuid = Self.uuid
         let mock = CommandMock()
+        let keychain = KeychainAccessMock()
         addMountFailure(to: mock, uuid: uuid)
         mock.add(.init(match: { $0 == "/usr/sbin/diskutil" && $1 == ["info", "-plist", uuid] }) { _ in
             Self.result(0, output: Self.infoPlist(locked: false, mountPoint: "", uuid: uuid))
         })
 
-        let failure = await Command.withExecutor(mock) { await Disk.mountResult(uuid) }
+        let failure = await Command.withExecutor(mock) { await Disk.mountResult(uuid, keychainAccess: keychain) }
         XCTAssertEqual(failure, .mountFailed)
-        let ok = await Command.withExecutor(mock) { await Disk.mount(uuid) }
+        let ok = await Command.withExecutor(mock) { await Disk.mount(uuid, keychainAccess: keychain) }
         XCTAssertFalse(ok)
         XCTAssertFalse(mock.invocations.contains { $0.executable == "/usr/bin/security" })
+        XCTAssertTrue(keychain.lookups.isEmpty)
         XCTAssertEqual(failure?.failureCode, .mountFailed)
     }
 
     func testMountResultKeychainMissing() async {
         let uuid = Self.uuid
         let mock = CommandMock()
+        let keychain = KeychainAccessMock()
         addLockedInfo(mock, uuid: uuid)
         addMountFailure(to: mock, uuid: uuid)
-        mock.add(.init(match: { executable, _ in executable == "/usr/bin/security" }) { _ in
-            Self.result(44, errorOutput: "The specified item could not be found in the keychain")
-        })
 
-        let failure = await Command.withExecutor(mock) { await Disk.mountResult(uuid) }
+        let failure = await Command.withExecutor(mock) { await Disk.mountResult(uuid, keychainAccess: keychain) }
         XCTAssertEqual(failure, .keychainEntryMissing)
         XCTAssertEqual(failure?.failureCode, .keychainEntryMissing)
         XCTAssertFalse(mock.invocations.contains { $0.arguments.contains("unlockVolume") })
@@ -66,13 +69,12 @@ final class V12DiskKeychainTests: XCTestCase {
     func testMountResultKeychainUnreadable() async {
         let uuid = Self.uuid
         let mock = CommandMock()
+        let keychain = KeychainAccessMock()
+        keychain.setLookupErrorStatus(errSecAuthFailed)
         addLockedInfo(mock, uuid: uuid)
         addMountFailure(to: mock, uuid: uuid)
-        mock.add(.init(match: { executable, _ in executable == "/usr/bin/security" }) { _ in
-            Self.result(1, errorOutput: "keychain error")
-        })
 
-        let failure = await Command.withExecutor(mock) { await Disk.mountResult(uuid) }
+        let failure = await Command.withExecutor(mock) { await Disk.mountResult(uuid, keychainAccess: keychain) }
         XCTAssertEqual(failure, .keychainEntryUnreadable)
         XCTAssertEqual(failure?.failureCode, .keychainEntryUnreadable)
     }
@@ -80,43 +82,38 @@ final class V12DiskKeychainTests: XCTestCase {
     func testMountResultKeychainEmptyOutputIsUnreadable() async {
         let uuid = Self.uuid
         let mock = CommandMock()
+        let keychain = KeychainAccessMock()
+        keychain.setPrimary(Data(), for: uuid)
         addLockedInfo(mock, uuid: uuid)
         addMountFailure(to: mock, uuid: uuid)
-        mock.add(.init(match: { executable, _ in executable == "/usr/bin/security" }) { _ in
-            Self.result(0, output: "\n")
-        })
 
-        let failure = await Command.withExecutor(mock) { await Disk.mountResult(uuid) }
+        let failure = await Command.withExecutor(mock) { await Disk.mountResult(uuid, keychainAccess: keychain) }
         XCTAssertEqual(failure, .keychainEntryUnreadable)
     }
 
     func testMountResultUnlockFailed() async {
         let uuid = Self.uuid
-        let hex = "4142434445464748494A4B"
         let mock = CommandMock()
+        let keychain = KeychainAccessMock()
+        keychain.setPrimary(Data("ABCDEFGHIJKL".utf8), for: uuid)
         addLockedInfo(mock, uuid: uuid)
         addMountFailure(to: mock, uuid: uuid)
-        mock.add(.init(match: { executable, _ in executable == "/usr/bin/security" }) { _ in
-            Self.result(0, output: hex + "\n")
-        })
         mock.add(.init(match: { $0 == "/usr/sbin/diskutil" && $1 == ["apfs", "unlockVolume", uuid, "-stdinpassphrase"] }) { _ in
             Self.result(1, errorOutput: "Passphrase incorrect or user does not exist")
         })
 
-        let failure = await Command.withExecutor(mock) { await Disk.mountResult(uuid) }
+        let failure = await Command.withExecutor(mock) { await Disk.mountResult(uuid, keychainAccess: keychain) }
         XCTAssertEqual(failure, .unlockFailed)
         XCTAssertEqual(failure?.failureCode, .unlockFailed)
     }
 
     func testMountResultSandboxDeniedPostsNotification() async {
         let uuid = Self.uuid
-        let hex = "4142434445464748494A4B"
         let mock = CommandMock()
+        let keychain = KeychainAccessMock()
+        keychain.setPrimary(Data("ABCDEFGHIJKL".utf8), for: uuid)
         addLockedInfo(mock, uuid: uuid)
         addMountFailure(to: mock, uuid: uuid)
-        mock.add(.init(match: { executable, _ in executable == "/usr/bin/security" }) { _ in
-            Self.result(0, output: hex + "\n")
-        })
         mock.add(.init(match: { $0 == "/usr/sbin/diskutil" && $1 == ["apfs", "unlockVolume", uuid, "-stdinpassphrase"] }) { _ in
             Self.result(1, errorOutput: "This operation is restricted by Sandbox (-69464)")
         })
@@ -131,7 +128,7 @@ final class V12DiskKeychainTests: XCTestCase {
         }
         defer { NotificationCenter.default.removeObserver(token) }
 
-        let failure = await Command.withExecutor(mock) { await Disk.mountResult(uuid) }
+        let failure = await Command.withExecutor(mock) { await Disk.mountResult(uuid, keychainAccess: keychain) }
         XCTAssertEqual(failure, .sandboxDenied)
         XCTAssertEqual(failure?.failureCode, .sandboxDenied)
         await fulfillment(of: [expectation], timeout: 2)
@@ -139,13 +136,11 @@ final class V12DiskKeychainTests: XCTestCase {
 
     func testMountResultUnlockSuccessWithoutMountPointIsMountFailed() async {
         let uuid = Self.uuid
-        let hex = "4142434445464748494A4B"
         let mock = CommandMock()
+        let keychain = KeychainAccessMock()
+        keychain.setPrimary(Data("ABCDEFGHIJKL".utf8), for: uuid)
         addLockedInfo(mock, uuid: uuid)
         addMountFailure(to: mock, uuid: uuid)
-        mock.add(.init(match: { executable, _ in executable == "/usr/bin/security" }) { _ in
-            Self.result(0, output: hex + "\n")
-        })
         mock.add(.init(match: { $0 == "/usr/sbin/diskutil" && $1 == ["apfs", "unlockVolume", uuid, "-stdinpassphrase"] }) { _ in
             Self.result(0, output: "Unlocked APFS Volume")
         })
@@ -153,19 +148,17 @@ final class V12DiskKeychainTests: XCTestCase {
             Self.result(0, output: Self.infoPlist(locked: true, mountPoint: "", uuid: uuid))
         })
 
-        let failure = await Command.withExecutor(mock) { await Disk.mountResult(uuid) }
+        let failure = await Command.withExecutor(mock) { await Disk.mountResult(uuid, keychainAccess: keychain) }
         XCTAssertEqual(failure, .mountFailed)
     }
 
     func testMountResultUnlockSuccessReturnsNil() async {
         let uuid = Self.uuid
-        let hex = "4142434445464748494A4B"
         let mock = CommandMock()
+        let keychain = KeychainAccessMock()
+        keychain.setPrimary(Data("ABCDEFGHIJKL".utf8), for: uuid)
         addLockedInfo(mock, uuid: uuid)
         addMountFailure(to: mock, uuid: uuid)
-        mock.add(.init(match: { executable, _ in executable == "/usr/bin/security" }) { _ in
-            Self.result(0, output: hex + "\n")
-        })
         mock.add(.init(match: { $0 == "/usr/sbin/diskutil" && $1 == ["apfs", "unlockVolume", uuid, "-stdinpassphrase"] }) { _ in
             Self.result(0, output: "Unlocked APFS Volume")
         })
@@ -173,174 +166,177 @@ final class V12DiskKeychainTests: XCTestCase {
             Self.result(0, output: Self.infoPlist(locked: false, mountPoint: "/Volumes/DATA", uuid: uuid))
         })
 
-        let failure = await Command.withExecutor(mock) { await Disk.mountResult(uuid) }
+        let failure = await Command.withExecutor(mock) { await Disk.mountResult(uuid, keychainAccess: keychain) }
         XCTAssertNil(failure)
     }
 
     // MARK: - KeychainLookup
 
-    func testLookupFoundDecodesHex() async {
+    func testLookupFoundReturnsRawBytesWithNul() async {
         let uuid = Self.uuid
-        let mock = CommandMock()
-        mock.add(.init(match: { $0 == "/usr/bin/security" && $1 == ["find-generic-password", "-s", uuid, "-a", uuid, "-w"] }) { _ in
-            Self.result(0, output: "41420043\n")
-        })
+        let expected = Data([0x41, 0x42, 0x00, 0x43])
+        let keychain = KeychainAccessMock()
+        keychain.setPrimary(expected, for: uuid)
 
-        let lookup = await Command.withExecutor(mock) { await EncryptedVolumeKeychain.lookup(for: uuid, volumeName: nil) }
-        XCTAssertEqual(lookup, .found(Data([0x41, 0x42, 0x00, 0x43])))
+        let lookup = await EncryptedVolumeKeychain.lookup(for: uuid, volumeName: nil, access: keychain)
+        XCTAssertEqual(lookup, .found(expected))
     }
 
-    func testLookupMissingFromExit44() async {
+    func testLookupMissingFromErrSecItemNotFound() async {
         let uuid = Self.uuid
-        let mock = CommandMock()
-        let recorder = LogRecorder()
-        mock.add(.init(match: { executable, _ in executable == "/usr/bin/security" }) { _ in
-            Self.result(44, errorOutput: "The specified item could not be found in the keychain")
-        })
+        let keychain = KeychainAccessMock()
 
-        let lookup = await Command.withExecutor(mock) {
-            await AppLogger.withSink({ recorder.record($0) }) {
-                await EncryptedVolumeKeychain.lookup(for: uuid, volumeName: Self.volumeName)
-            }
-        }
+        let lookup = await EncryptedVolumeKeychain.lookup(for: uuid, volumeName: Self.volumeName, access: keychain)
         XCTAssertEqual(lookup, .missing)
         // 主查询 + 卷名 fallback 两次
-        XCTAssertEqual(mock.invocations.count, 2)
-        XCTAssertTrue(recorder.messages.joined(separator: "\n").contains("44"))
+        XCTAssertEqual(keychain.lookups, [KeychainAccessMock.LookupCall(volumeUUID: uuid, volumeName: Self.volumeName)])
     }
 
-    func testLookupUnreadableOnNon44Failure() async {
+    func testLookupUnreadableOnSecurityError() async {
         let uuid = Self.uuid
-        let mock = CommandMock()
-        mock.add(.init(match: { executable, _ in executable == "/usr/bin/security" }) { _ in
-            Self.result(1, errorOutput: "security: SecKeychainSearchCopyNext: The user name or passphrase you entered is not correct.")
-        })
+        let keychain = KeychainAccessMock()
+        keychain.setLookupErrorStatus(errSecAuthFailed)
 
-        let lookup = await Command.withExecutor(mock) { await EncryptedVolumeKeychain.lookup(for: uuid, volumeName: nil) }
+        let lookup = await EncryptedVolumeKeychain.lookup(for: uuid, volumeName: nil, access: keychain)
         XCTAssertEqual(lookup, .unreadable)
     }
 
     func testLookupFallbackToVolumeNameLabel() async {
         let uuid = Self.uuid
-        let mock = CommandMock()
-        mock.add(.init(match: { $0 == "/usr/bin/security" && $1 == ["find-generic-password", "-s", uuid, "-a", uuid, "-w"] }) { _ in
-            Self.result(44, errorOutput: "not found")
-        })
-        mock.add(.init(match: { $0 == "/usr/bin/security" && $1 == ["find-generic-password", "-l", Self.volumeName, "-D", "Encrypted Volume Password", "-w"] }) { _ in
-            Self.result(0, output: "01000200\n")
-        })
+        let expected = Data([0x01, 0x00, 0x02, 0x00])
+        let keychain = KeychainAccessMock()
+        keychain.setFallback(expected, for: Self.volumeName)
 
-        let lookup = await Command.withExecutor(mock) {
-            await EncryptedVolumeKeychain.lookup(for: uuid, volumeName: Self.volumeName)
-        }
-        XCTAssertEqual(lookup, .found(Data([0x01, 0x00, 0x02, 0x00])))
+        let lookup = await EncryptedVolumeKeychain.lookup(for: uuid, volumeName: Self.volumeName, access: keychain)
+        XCTAssertEqual(lookup, .found(expected))
     }
 
-    func testHexEncodeRoundTripWithNul() {
+    func testHexEncodeUtilityAndRawPassphraseRoundTrip() async {
         let data = Data([0x01, 0x00, 0xAB, 0xFF, 0x00])
-        let hex = EncryptedVolumeKeychain.hexEncode(data)
-        XCTAssertEqual(hex, "0100abff00")
-        XCTAssertEqual(EncryptedVolumeKeychain.decodePassphrase(hex), data)
-        let roundTrip = EncryptedVolumeKeychain.hexEncode(data)
-        XCTAssertEqual(EncryptedVolumeKeychain.decodePassphrase(roundTrip), data)
+        XCTAssertEqual(EncryptedVolumeKeychain.hexEncode(data), "0100abff00")
+        let keychain = KeychainAccessMock()
+        keychain.setPrimary(data, for: Self.uuid)
+        let lookup = await EncryptedVolumeKeychain.lookup(for: Self.uuid, volumeName: nil, access: keychain)
+        XCTAssertEqual(lookup, .found(data))
     }
 
-    // MARK: - SecurityCLIKeychainWriter
+    // MARK: - SecurityKeychainWriter
 
-    func testWriterSendsScriptOnlyViaStdin() async {
+    func testWriterStoresRawPassphraseWithoutCLIOrHex() async {
         let uuid = Self.uuid
-        let bytes = Data([0x01, 0x00, 0x02, 0x00, 0x33, 0x00])
-        let hex = EncryptedVolumeKeychain.hexEncode(bytes)
+        let passphrase = Data([0x01, 0x00, 0x02, 0x00, 0x33, 0x00])
         let volumeName = "My \"DATA\" \\ Disk"
-        let mock = CommandMock()
-        let captured = DataBox()
+        let keychain = KeychainAccessMock()
         let recorder = LogRecorder()
+        let commandMock = CommandMock()
 
-        mock.add(.init(match: { $0 == "/usr/bin/security" && $1 == ["-i"] }) { stdin in
-            captured.set(stdin)
-            return Self.result(0, output: "")
-        })
-        mock.add(.init(match: { $0 == "/usr/bin/security" && $1.first == "find-generic-password" }) { _ in
-            Self.result(0, output: hex + "\n")
-        })
-
-        let saved = await Command.withExecutor(mock) {
+        let saved = await Command.withExecutor(commandMock) {
             await AppLogger.withSink({ recorder.record($0) }) {
-                await SecurityCLIKeychainWriter().save(hex: hex, volumeUUID: uuid, volumeName: volumeName)
+                await SecurityKeychainWriter(access: keychain).save(
+                    passphrase: passphrase,
+                    volumeUUID: uuid,
+                    volumeName: volumeName
+                )
             }
         }
 
         XCTAssertTrue(saved)
-        let expectedScript = SecurityCLIKeychainWriter.script(hex: hex, volumeUUID: uuid, volumeName: volumeName)
-        XCTAssertEqual(String(decoding: captured.value ?? Data(), as: UTF8.self), expectedScript)
-        XCTAssertTrue(expectedScript.hasPrefix("add-generic-password -U -s \(uuid) -a \(uuid) -l "))
-        XCTAssertTrue(expectedScript.contains("-l \"My \\\"DATA\\\" \\\\ Disk\""))
-        XCTAssertTrue(expectedScript.contains("-D \"Encrypted Volume Password\" -w \(hex)\n"))
-
-        let addInvocations = mock.invocations.filter { $0.executable == "/usr/bin/security" && $0.arguments == ["-i"] }
-        XCTAssertEqual(addInvocations.count, 1)
-        XCTAssertEqual(addInvocations.first?.arguments, ["-i"])
-        XCTAssertEqual(addInvocations.first?.stdin, Data(expectedScript.utf8))
-        // hex 绝不出现在任何命令参数中
-        for invocation in mock.invocations {
-            XCTAssertFalse(invocation.arguments.contains(hex))
-            XCTAssertFalse(invocation.arguments.joined(separator: " ").contains(hex))
-        }
+        XCTAssertEqual(keychain.saves, [
+            KeychainAccessMock.SavedPassphrase(
+                volumeUUID: uuid,
+                volumeName: volumeName,
+                passphrase: passphrase
+            )
+        ])
+        XCTAssertEqual(keychain.lookups, [KeychainAccessMock.LookupCall(volumeUUID: uuid, volumeName: volumeName)])
+        XCTAssertTrue(commandMock.invocations.isEmpty, "写入钥匙串不得调用 /usr/bin/security")
         let logs = recorder.messages.joined(separator: "\n")
-        XCTAssertFalse(logs.contains(hex))
+        XCTAssertFalse(logs.contains(EncryptedVolumeKeychain.hexEncode(passphrase)))
         XCTAssertTrue(logs.contains("Keychain save succeeded"))
     }
 
-    func testWriterScriptOmitsLabelWhenNoVolumeName() {
+    func testWriterAddAttributesOmitsLabelWhenNoVolumeName() {
         let uuid = Self.uuid
-        let script = SecurityCLIKeychainWriter.script(hex: "aabb", volumeUUID: uuid, volumeName: nil)
-        XCTAssertFalse(script.contains(" -l "))
-        XCTAssertTrue(script.contains("add-generic-password -U -s \(uuid) -a \(uuid) -D \"Encrypted Volume Password\" -w aabb\n"))
+        let none = SystemKeychainAccess.addAttributes(
+            volumeUUID: uuid,
+            volumeName: nil,
+            passphrase: Data("aabb".utf8)
+        )
+        XCTAssertNil(none[kSecAttrLabel as String])
 
-        let emptyNameScript = SecurityCLIKeychainWriter.script(hex: "aabb", volumeUUID: uuid, volumeName: "")
-        XCTAssertFalse(emptyNameScript.contains(" -l "))
+        let empty = SystemKeychainAccess.addAttributes(
+            volumeUUID: uuid,
+            volumeName: "",
+            passphrase: Data("aabb".utf8)
+        )
+        XCTAssertNil(empty[kSecAttrLabel as String])
+        XCTAssertEqual(empty[kSecAttrDescription as String] as? String, "Encrypted Volume Password")
     }
 
     func testWriterFailsWhenReadbackDiffers() async {
         let uuid = Self.uuid
-        let hex = "0100ff"
-        let mock = CommandMock()
+        let passphrase = Data([0x01, 0x00, 0xFF])
+        let keychain = KeychainAccessMock()
         let recorder = LogRecorder()
-        mock.add(.init(match: { $0 == "/usr/bin/security" && $1 == ["-i"] }) { _ in
-            Self.result(0, output: "")
-        })
-        mock.add(.init(match: { $0 == "/usr/bin/security" && $1.first == "find-generic-password" }) { _ in
-            Self.result(0, output: "0100fe\n")
-        })
+        keychain.setCorruptReadback(true)
 
-        let saved = await Command.withExecutor(mock) {
-            await AppLogger.withSink({ recorder.record($0) }) {
-                await SecurityCLIKeychainWriter().save(hex: hex, volumeUUID: uuid, volumeName: nil)
-            }
+        let saved = await AppLogger.withSink({ recorder.record($0) }) {
+            await SecurityKeychainWriter(access: keychain).save(
+                passphrase: passphrase,
+                volumeUUID: uuid,
+                volumeName: nil
+            )
         }
         XCTAssertFalse(saved)
         let logs = recorder.messages.joined(separator: "\n")
         XCTAssertTrue(logs.contains("verification failed"))
-        XCTAssertFalse(logs.contains(hex))
+        XCTAssertFalse(logs.contains(EncryptedVolumeKeychain.hexEncode(passphrase)))
     }
 
-    func testWriterFailsOnNonZeroSecurityExit() async {
+    func testWriterFailsOnNonZeroSecurityStatus() async {
         let uuid = Self.uuid
-        let hex = "0100ff"
-        let mock = CommandMock()
+        let passphrase = Data([0x01, 0x00, 0xFF])
+        let keychain = KeychainAccessMock()
         let recorder = LogRecorder()
-        mock.add(.init(match: { $0 == "/usr/bin/security" && $1 == ["-i"] }) { _ in
-            Self.result(1, errorOutput: "security: SecKeychainAddGenericPassword: error")
-        })
+        keychain.setSaveStatus(errSecAuthFailed)
 
-        let saved = await Command.withExecutor(mock) {
-            await AppLogger.withSink({ recorder.record($0) }) {
-                await SecurityCLIKeychainWriter().save(hex: hex, volumeUUID: uuid, volumeName: nil)
-            }
+        let saved = await AppLogger.withSink({ recorder.record($0) }) {
+            await SecurityKeychainWriter(access: keychain).save(
+                passphrase: passphrase,
+                volumeUUID: uuid,
+                volumeName: nil
+            )
         }
         XCTAssertFalse(saved)
-        XCTAssertFalse(mock.invocations.contains { $0.arguments.first == "find-generic-password" })
-        XCTAssertTrue(recorder.messages.joined(separator: "\n").contains("security -i returned 1"))
+        XCTAssertTrue(keychain.lookups.isEmpty)
+        XCTAssertTrue(recorder.messages.joined(separator: "\n").contains("\(errSecAuthFailed)"))
+    }
+
+    func testWriterRejectsEmptyPassphrase() async {
+        let keychain = KeychainAccessMock()
+        let saved = await SecurityKeychainWriter(access: keychain).save(
+            passphrase: Data(),
+            volumeUUID: Self.uuid,
+            volumeName: nil
+        )
+        XCTAssertFalse(saved)
+        XCTAssertTrue(keychain.saves.isEmpty)
+    }
+
+    func testPrintableHexLikePassphraseSavedAndReadBackVerbatim() async {
+        for literal in ["12345678", "deadbeef"] {
+            let uuid = Self.uuid
+            let bytes = Data(literal.utf8)
+            let keychain = KeychainAccessMock()
+            let saved = await SecurityKeychainWriter(access: keychain).save(
+                passphrase: bytes,
+                volumeUUID: uuid,
+                volumeName: nil
+            )
+            XCTAssertTrue(saved)
+            let lookup = await EncryptedVolumeKeychain.lookup(for: uuid, volumeName: nil, access: keychain)
+            XCTAssertEqual(lookup, .found(bytes), "Literal \(literal) must not be hex-decoded")
+        }
     }
 
     // MARK: - Disk.unlockWithPassphrase

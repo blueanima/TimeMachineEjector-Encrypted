@@ -5,6 +5,7 @@
 
 import Foundation
 import os
+import Security
 
 enum Disk {
     struct Info: Equatable {
@@ -18,7 +19,6 @@ enum Disk {
 
         let parentWholeDisk: String
         let volumeUUID: String?
-        let deviceIdentifier: String?
         let volumeName: String?
         /// アンマウント中のボリュームでは空文字になる。
         let mountPoint: String?
@@ -30,7 +30,6 @@ enum Disk {
         enum CodingKeys: String, CodingKey {
             case parentWholeDisk = "ParentWholeDisk"
             case volumeUUID = "VolumeUUID"
-            case deviceIdentifier = "DeviceIdentifier"
             case volumeName = "VolumeName"
             case mountPoint = "MountPoint"
             case physicalStores = "APFSPhysicalStores"
@@ -110,7 +109,10 @@ enum Disk {
 
     /// `volumeUUID` のボリュームをマウントする。暗号化 APFS ボリュームが Locked のときだけ解錠を試みる。
     /// 返回 nil 表示成功；否则返回具体失败原因。
-    static func mountResult(_ volumeUUID: String) async -> MountFailure? {
+    static func mountResult(
+        _ volumeUUID: String,
+        keychainAccess: any KeychainAccessing = SystemKeychainAccess()
+    ) async -> MountFailure? {
         let mountResult = await Command.diskutil("mount", volumeUUID)
         if let mountResult {
             if mountResult.isSuccess {
@@ -126,12 +128,15 @@ enum Disk {
         guard let info = await info(for: volumeUUID), info.isEncryptedLocked else {
             return .mountFailed
         }
-        return await unlockAndMount(volumeUUID, info: info)
+        return await unlockAndMount(volumeUUID, info: info, keychainAccess: keychainAccess)
     }
 
     /// 兼容 v1.1 的布尔接口。
-    static func mount(_ volumeUUID: String) async -> Bool {
-        await mountResult(volumeUUID) == nil
+    static func mount(
+        _ volumeUUID: String,
+        keychainAccess: any KeychainAccessing = SystemKeychainAccess()
+    ) async -> Bool {
+        await mountResult(volumeUUID, keychainAccess: keychainAccess) == nil
     }
 
     /// 用调用方提供的口令解锁并挂载卷；不读写钥匙串。日志只记状态码与错误文本，不含口令。
@@ -162,8 +167,16 @@ enum Disk {
     }
 
     /// 钥匙串に保存されたパスフレーズを取り出し、stdin 経由で APFS ボリュームを解錠してマウントする。
-    private static func unlockAndMount(_ volumeUUID: String, info: Info) async -> MountFailure? {
-        let lookup = await EncryptedVolumeKeychain.lookup(for: volumeUUID, volumeName: info.volumeName)
+    private static func unlockAndMount(
+        _ volumeUUID: String,
+        info: Info,
+        keychainAccess: any KeychainAccessing
+    ) async -> MountFailure? {
+        let lookup = await EncryptedVolumeKeychain.lookup(
+            for: volumeUUID,
+            volumeName: info.volumeName,
+            access: keychainAccess
+        )
         let passphrase: Data
         switch lookup {
         case .found(let data):
@@ -270,89 +283,148 @@ enum Disk {
 typealias DiskMountFailure = Disk.MountFailure
 typealias PassphraseUnlockOutcome = Disk.PassphraseUnlockOutcome
 
-/// 钥匙串查询结果三态：找到并解码成功 / 没有条目 / 有条目或命令失败导致不可读。
+/// 钥匙串查询结果三态：找到原始字节 / 没有条目 / 有条目或系统错误导致不可读。
 enum KeychainLookup: Equatable {
     case found(Data)
     case missing
     case unreadable
 }
 
+/// 钥匙串读写抽象：真实实现直接使用 Security.framework，单测可注入 mock，不触碰真实钥匙串。
+protocol KeychainAccessing: Sendable {
+    func lookup(for volumeUUID: String, volumeName: String?) async -> KeychainLookup
+    func save(passphrase: Data, volumeUUID: String, volumeName: String?) async -> OSStatus
+}
+
+/// 通过 Security.framework 直接读写登录钥匙串中的 generic password。
+/// 读取使用 `SecItemCopyMatching` 返回原始 `Data`，不存在 hex 歧义；授权属于本 app 而非 `/usr/bin/security`。
+struct SystemKeychainAccess: KeychainAccessing {
+    private static let itemDescription = "Encrypted Volume Password"
+
+    static func lookupQuery(for volumeUUID: String) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: volumeUUID,
+            kSecAttrAccount as String: volumeUUID,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+    }
+
+    static func fallbackQuery(for volumeName: String) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrLabel as String: volumeName,
+            kSecAttrDescription as String: itemDescription,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+    }
+
+    /// 更新查询仅以 service/account（卷 UUID）定位，避免卷名变化导致重复条目。
+    static func updateQuery(for volumeUUID: String) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: volumeUUID,
+            kSecAttrAccount as String: volumeUUID
+        ]
+    }
+
+    static func addAttributes(volumeUUID: String, volumeName: String?, passphrase: Data) -> [String: Any] {
+        var attributes = updateQuery(for: volumeUUID)
+        attributes[kSecAttrDescription as String] = itemDescription
+        if let volumeName, !volumeName.isEmpty {
+            attributes[kSecAttrLabel as String] = volumeName
+        }
+        attributes[kSecValueData as String] = passphrase
+        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
+        return attributes
+    }
+
+    func lookup(for volumeUUID: String, volumeName: String?) async -> KeychainLookup {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                var queries = [Self.lookupQuery(for: volumeUUID)]
+                if let volumeName, !volumeName.isEmpty {
+                    queries.append(Self.fallbackQuery(for: volumeName))
+                }
+                var sawUnreadable = false
+                for query in queries {
+                    var item: CFTypeRef?
+                    let status = SecItemCopyMatching(query as CFDictionary, &item)
+                    switch status {
+                    case errSecSuccess:
+                        guard let data = item as? Data, !data.isEmpty else {
+                            AppLogger.error("Empty keychain entry for encrypted volume \(volumeUUID)")
+                            sawUnreadable = true
+                            continue
+                        }
+                        continuation.resume(returning: .found(data))
+                        return
+                    case errSecItemNotFound:
+                        // 只记录状态码，绝不记录口令内容。
+                        AppLogger.notice("Keychain lookup for encrypted volume \(volumeUUID) returned \(status)")
+                    default:
+                        AppLogger.notice("Keychain lookup for encrypted volume \(volumeUUID) returned \(status)")
+                        sawUnreadable = true
+                    }
+                }
+                continuation.resume(returning: sawUnreadable ? .unreadable : .missing)
+            }
+        }
+    }
+
+    func save(passphrase: Data, volumeUUID: String, volumeName: String?) async -> OSStatus {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                let query = Self.updateQuery(for: volumeUUID)
+                let updates: [String: Any] = [kSecValueData as String: passphrase]
+                var status = SecItemUpdate(query as CFDictionary, updates as CFDictionary)
+                if status == errSecItemNotFound {
+                    let attributes = Self.addAttributes(
+                        volumeUUID: volumeUUID,
+                        volumeName: volumeName,
+                        passphrase: passphrase
+                    )
+                    status = SecItemAdd(attributes as CFDictionary, nil)
+                    if status == errSecDuplicateItem {
+                        status = SecItemUpdate(query as CFDictionary, updates as CFDictionary)
+                    }
+                }
+                continuation.resume(returning: status)
+            }
+        }
+    }
+}
+
 /// 暗号化 APFS ボリュームのパスフレーズをログイン钥匙串から読み出す。
-/// パスフレーズ本体はログに出さず、復号後のバイト列だけを呼び出し元へ返す。
+/// パスフレーズ本体はログに出さず、取得した生バイト列だけを呼び出し元へ返す。
 enum EncryptedVolumeKeychain {
-    /// 查询并解码（兼容旧接口）。
-    static func passphrase(for volumeUUID: String, volumeName: String?) async -> Data? {
-        if case .found(let data) = await lookup(for: volumeUUID, volumeName: volumeName) {
+    /// 兼容旧接口：返回原始口令字节。
+    static func passphrase(
+        for volumeUUID: String,
+        volumeName: String?,
+        access: any KeychainAccessing = SystemKeychainAccess()
+    ) async -> Data? {
+        if case .found(let data) = await lookup(for: volumeUUID, volumeName: volumeName, access: access) {
             return data
         }
         return nil
     }
 
-    /// 查询登录钥匙串。`security find-generic-password` 退出码 44 视为 missing；
-    /// 有条目但输出为空/解码失败或其它非 0 退出码视为 unreadable。
-    static func lookup(for volumeUUID: String, volumeName: String?) async -> KeychainLookup {
-        var queries: [[String]] = [
-            ["find-generic-password", "-s", volumeUUID, "-a", volumeUUID, "-w"]
-        ]
-        if let volumeName, !volumeName.isEmpty {
-            queries.append(["find-generic-password", "-l", volumeName, "-D", "Encrypted Volume Password", "-w"])
-        }
-        var sawUnreadable = false
-        for arguments in queries {
-            guard let result = await Command.security(arguments) else {
-                AppLogger.notice("Couldn't run keychain lookup for encrypted volume \(volumeUUID)")
-                sawUnreadable = true
-                continue
-            }
-            // ステータスコードと有無だけを扱い、出力内容はログに残さない。
-            guard result.isSuccess else {
-                AppLogger.notice("Keychain lookup for encrypted volume \(volumeUUID) returned \(result.exitStatus)")
-                if result.exitStatus != 44 {
-                    sawUnreadable = true
-                }
-                continue
-            }
-            let stored = String(decoding: result.output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !stored.isEmpty else {
-                AppLogger.error("Empty keychain entry for encrypted volume \(volumeUUID)")
-                sawUnreadable = true
-                continue
-            }
-            if let decoded = decodePassphrase(stored) {
-                return .found(decoded)
-            }
-            sawUnreadable = true
-        }
-        return sawUnreadable ? .unreadable : .missing
+    /// 查询登录钥匙串。`errSecItemNotFound` 视为 missing；
+    /// 有条目但数据为空或其它系统错误视为 unreadable。
+    static func lookup(
+        for volumeUUID: String,
+        volumeName: String?,
+        access: any KeychainAccessing = SystemKeychainAccess()
+    ) async -> KeychainLookup {
+        await access.lookup(for: volumeUUID, volumeName: volumeName)
     }
 
-    /// 把原始字节编码为小写两位十六进制（NUL 字节保留为 `00`）。
+    /// 仅用于测试/诊断断言的十六进制展示；钥匙串读写不再经过 hex 文本。
     static func hexEncode(_ data: Data) -> String {
         data.map { String(format: "%02x", $0) }.joined()
-    }
-
-    /// 钥匙串に保存された 16 進文字列を生バイトへ戻す。
-    /// 16 進として不正な文字列は、将来の保存形式変更に備えて原文の UTF-8 バイトとして扱う。
-    static func decodePassphrase(_ stored: String) -> Data? {
-        guard stored.count % 2 == 0, stored.utf8.allSatisfy({ isHexDigit($0) }) else {
-            return stored.data(using: .utf8)
-        }
-        var bytes = [UInt8]()
-        bytes.reserveCapacity(stored.count / 2)
-        var index = stored.startIndex
-        while index < stored.endIndex {
-            let next = stored.index(index, offsetBy: 2)
-            guard let byte = UInt8(stored[index..<next], radix: 16) else {
-                return stored.data(using: .utf8)
-            }
-            bytes.append(byte)
-            index = next
-        }
-        return Data(bytes)
-    }
-
-    private static func isHexDigit(_ byte: UInt8) -> Bool {
-        (48...57).contains(byte) || (65...70).contains(byte) || (97...102).contains(byte)
     }
 }
 
@@ -363,7 +435,6 @@ extension Disk.Info: Decodable {
         volumeUUID: String?,
         mountPoint: String?,
         physicalStores: [PhysicalStore]?,
-        deviceIdentifier: String? = nil,
         volumeName: String? = nil,
         fileVault: Bool? = nil,
         encryption: Bool? = nil,
@@ -373,23 +444,9 @@ extension Disk.Info: Decodable {
         self.volumeUUID = volumeUUID
         self.mountPoint = mountPoint
         self.physicalStores = physicalStores
-        self.deviceIdentifier = deviceIdentifier
         self.volumeName = volumeName
         self.fileVault = fileVault
         self.encryption = encryption
         self.locked = locked
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        parentWholeDisk = try container.decode(String.self, forKey: .parentWholeDisk)
-        volumeUUID = try container.decodeIfPresent(String.self, forKey: .volumeUUID)
-        deviceIdentifier = try container.decodeIfPresent(String.self, forKey: .deviceIdentifier)
-        volumeName = try container.decodeIfPresent(String.self, forKey: .volumeName)
-        mountPoint = try container.decodeIfPresent(String.self, forKey: .mountPoint)
-        physicalStores = try container.decodeIfPresent([PhysicalStore].self, forKey: .physicalStores)
-        fileVault = try container.decodeIfPresent(Bool.self, forKey: .fileVault)
-        encryption = try container.decodeIfPresent(Bool.self, forKey: .encryption)
-        locked = try container.decodeIfPresent(Bool.self, forKey: .locked)
     }
 }

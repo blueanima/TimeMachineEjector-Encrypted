@@ -143,8 +143,8 @@ Or run the executable with `--cli` (no menu, no dialogs, no notifications):
 ## How It Works
 
 1. Before a backup the app runs `diskutil mount <volume UUID>`. If that fails and `diskutil info -plist` reports the volume as `FileVault`/`Encryption` and `Locked`, it enters the unlock flow.
-2. It reads the passphrase with `security find-generic-password -s <volume UUID> -a <volume UUID> -w` (falling back to lookup by volume name and the `Encrypted Volume Password` description).
-3. If the stored value is even-length hex text it is decoded to raw bytes (preserving NUL and any other byte); otherwise it is used as UTF-8 text.
+2. It reads the passphrase directly via Security.framework's `SecItemCopyMatching` (preferring `service`/`account` = volume UUID, falling back to the volume name and `Encrypted Volume Password` description). Authorization belongs to this app rather than `/usr/bin/security`. On first access macOS may show a keychain permission prompt; choose **Always Allow** so later automatic backups unlock unattended.
+3. The query returns raw `Data` with no hex decoding: printable passphrases such as `12345678` or `deadbeef` are sent verbatim, and binary bytes (including NUL) are preserved.
 4. The raw bytes are sent to `diskutil apfs unlockVolume <volume UUID> -stdinpassphrase` over stdin — never on the command line and never written to disk.
 5. The app re-reads the volume info, verifies that `MountPoint` is non-empty, and only then starts the backup. After the backup ends, the whole physical disk is unmounted and the volume returns to Locked.
 
@@ -156,11 +156,11 @@ Requires macOS 13 or later and Xcode. Bundle id `com.blueanima.TimeMachineEjecto
 # Build
 xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
 
-# Run unit tests (132 tests: parsing, bilingual status/text, encrypted unlock, three-state permission probe, migration, persistence, failure guide, self-check, notifications, update check, URL scheme, CLI, performance cache)
+# Run unit tests (135 tests: parsing, bilingual status/text, encrypted unlock, three-state permission probe, migration, persistence, failure guide, self-check, notifications, update check, URL scheme, CLI, performance cache)
 xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
 ```
 
-Unit tests use mocked `diskutil` / `security` output and an injected permission probe; they never touch real disks, keychains, or system permissions.
+Unit tests use mocked `diskutil` output, injected keychain access, and an injected permission probe; they never touch real disks, keychains, or system permissions.
 
 If the test host hangs on your machine, build for testing first and run the resulting bundle directly:
 
@@ -190,7 +190,7 @@ The encryption status appears only when the backup volume is connected and encry
 It is enabled only while the backup volume is connected and in the Mounted, Ejected (Safe to Remove), or Eject Failed state. If unlocking fails, the backup is aborted; without Full Disk Access the guide window appears, and with no volume connected the status line shows "Not Connected".
 
 **Why do I need to "Remember password" in Finder first?**
-The app does not store passwords and has no password prompt. It only reads the keychain entry that Finder itself created.
+The app does not store passwords and has no password prompt (except the "Enter Volume Password…" recovery dialog). It only reads the keychain entry that Finder itself created. On first access macOS may ask for permission; choose **Always Allow** for this app rather than granting access to `/usr/bin/security`.
 
 **Does the app modify my backups or erase disks?**
 No. It only mounts/unlocks and ejects volumes, and calls `tmutil` to query status and start backups.

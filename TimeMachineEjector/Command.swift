@@ -3,6 +3,7 @@
 //  TimeMachineEjector
 //
 
+import Darwin
 import Foundation
 import os
 
@@ -15,7 +16,7 @@ struct CommandResult: Sendable {
 }
 
 /// 只读高频命令的进程级短时结果缓存，避免菜单刷新时重复 fork 相同子进程。
-/// 缓存键仅含可执行路径与参数（UUID/挂载点/设备名，非密钥），绝不缓存 `security`、写操作或带 stdin 的命令。
+/// 缓存键仅含可执行路径与参数（UUID/挂载点/设备名，非密钥），绝不缓存写操作或带 stdin 的命令。
 final class CommandCache: @unchecked Sendable {
     struct Key: Hashable, Sendable {
         let executable: String
@@ -68,7 +69,7 @@ final class CommandCache: @unchecked Sendable {
         lock.withLock { $0.removeAll() }
     }
 
-    /// 只缓存确定的只读命令；写操作、带 stdin、`security` 一律不缓存。
+    /// 只缓存确定的只读命令；写操作与带 stdin 的命令一律不缓存。
     static func isCacheable(executable: String, arguments: [String]) -> Bool {
         switch executable {
         case "/usr/bin/tmutil":
@@ -137,14 +138,6 @@ enum Command {
         await run("/usr/sbin/diskutil", arguments, stdin: stdin)
     }
 
-    static func security(_ arguments: String...) async -> CommandResult? {
-        await run("/usr/bin/security", arguments)
-    }
-
-    static func security(_ arguments: [String]) async -> CommandResult? {
-        await run("/usr/bin/security", arguments)
-    }
-
     /// Process の終了待ちでメインスレッドを止めないよう、専用のキューで実行して結果だけを返す。
     /// `stdin` を渡した場合は Pipe 経由で生バイトを書き込む（パスフレーズの NUL バイトも保持される）。
     /// 缓存开启且为白名单只读命令时，命中缓存则直接返回，避免重复 fork。
@@ -205,6 +198,11 @@ struct ProcessCommandExecutor: CommandExecuting {
                 process.standardError = errorPipe
                 let inputPipe = stdin == nil ? nil : Pipe()
                 if let inputPipe {
+                    // 子进程提前退出时避免写端触发 SIGPIPE（退出码 141）直接杀死宿主进程。
+                    let writeFD = inputPipe.fileHandleForWriting.fileDescriptor
+                    if fcntl(writeFD, F_SETNOSIGPIPE, 1) == -1 {
+                        AppLogger.error("Failed to disable SIGPIPE on stdin pipe: \(String(cString: strerror(errno)))")
+                    }
                     process.standardInput = inputPipe
                 }
                 do {

@@ -97,7 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var passphraseController: PassphraseWindowController?
     private var pendingUnlock: PendingUnlock?
     /// 密码写入实现（单测可替换为 mock）。
-    private var passphraseWriter: any PassphraseWriting = SecurityCLIKeychainWriter()
+    private var passphraseWriter: any PassphraseWriting = SecurityKeychainWriter()
     private var userNotificationService: UserNotificationService?
     private var failureNotificationTimes: [String: Date] = [:]
     private var backupFinishedNotified = false
@@ -850,9 +850,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let outcome = await Disk.unlockWithPassphrase(pending.volumeUUID, passphrase: passphraseData)
         switch outcome {
         case .success:
-            let hex = EncryptedVolumeKeychain.hexEncode(passphraseData)
             let saved = await passphraseWriter.save(
-                hex: hex,
+                passphrase: passphraseData,
                 volumeUUID: pending.volumeUUID,
                 volumeName: pending.volumeName
             )
