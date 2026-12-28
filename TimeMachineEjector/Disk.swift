@@ -323,12 +323,15 @@ struct SystemKeychainAccess: KeychainAccessing {
     }
 
     /// 卷名 fallback 按旧标记过滤，命中的都是 v1.1 / v1.2.0 条目（hex 文本）。
+    /// 必须与 `lookupQuery` 一样取回属性：否则 `SecItemCopyMatching` 只返回纯 `Data`，
+    /// 无法按 description 分流，旧条目的 hex 文本会被当作原始口令使用。
     static func fallbackQuery(for volumeName: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrLabel as String: volumeName,
             kSecAttrDescription as String: legacyItemDescription,
             kSecReturnData as String: true,
+            kSecReturnAttributes as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
     }

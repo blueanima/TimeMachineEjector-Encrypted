@@ -198,6 +198,9 @@ final class EncryptedVolumeMountTests: XCTestCase {
         let fallback = SystemKeychainAccess.fallbackQuery(for: Self.volumeName)
         XCTAssertEqual(fallback[kSecAttrLabel as String] as? String, Self.volumeName)
         XCTAssertEqual(fallback[kSecAttrDescription as String] as? String, SystemKeychainAccess.legacyItemDescription)
+        XCTAssertEqual(fallback[kSecReturnData as String] as? Bool, true)
+        // 必须与主查询一样取回属性：否则命中返回纯 Data，无法按 description 分流解码旧条目的 hex
+        XCTAssertEqual(fallback[kSecReturnAttributes as String] as? Bool, true)
 
         let update = SystemKeychainAccess.updateQuery(for: Self.uuid)
         XCTAssertNil(update[kSecAttrLabel as String])
@@ -612,6 +615,47 @@ final class EncryptedVolumeMountTests: XCTestCase {
         XCTAssertEqual(keychain.lookups, [KeychainAccessMock.LookupCall(volumeUUID: uuid, volumeName: Self.volumeName)])
     }
 
+    /// 回归防护：fallback 查询必须请求属性，否则命中返回纯 Data、旧条目 hex 文本不会被解码。
+    /// 用 mock 的查询形态模拟（query 是否带 kSecReturnAttributes 决定返回字典还是纯 Data）验证。
+    func testFallbackQueryRequestsAttributesSoLegacyHexIsDecoded() {
+        let expected = Data([0x01, 0x00, 0x02, 0x00, 0x33, 0x00])
+        let item = KeychainAccessMock.StoredItem(
+            description: SystemKeychainAccess.legacyItemDescription,
+            value: Data(EncryptedVolumeKeychain.hexEncode(expected).utf8)
+        )
+
+        let query = SystemKeychainAccess.fallbackQuery(for: Self.volumeName)
+        XCTAssertEqual(query[kSecReturnAttributes as String] as? Bool, true, "fallbackQuery 必须请求属性")
+        XCTAssertEqual(
+            KeychainAccessMock.simulatedLookup(for: item, query: query),
+            .found(expected),
+            "真实 fallback 查询形态下，旧标记 hex 条目必须解码为原始口令"
+        )
+
+        // 对照：若查询不请求属性（纯 Data 返回），无法按 description 分流 —— 这正是本次缺陷的成因。
+        var attributesLess = query
+        attributesLess.removeValue(forKey: kSecReturnAttributes as String)
+        XCTAssertEqual(
+            KeychainAccessMock.simulatedLookup(for: item, query: attributesLess),
+            .found(item.value),
+            "纯 Data 返回不带 description，不做 hex 解码"
+        )
+    }
+
+    /// 纯 Data 入 `passphrase(fromItem:)` 时不做 hex 解码（保护无 description 的 Finder 条目语义）。
+    func testPassphraseFromPureDataIsNeverHexDecoded() {
+        let expected = Data([0x01, 0x00, 0x02, 0x00, 0x33, 0x00, 0x44, 0x00, 0x55, 0x00, 0x66, 0x00])
+        let hexText = Data(EncryptedVolumeKeychain.hexEncode(expected).utf8)
+        XCTAssertEqual(
+            SystemKeychainAccess.passphrase(fromItem: hexText as NSData),
+            hexText,
+            "纯 Data 没有 description 可判据，必须原样使用，不得猜测为 hex"
+        )
+        // 带属性但无 description：同属「无标记」分支，同样是原始字节
+        let attributesItem: NSDictionary = [kSecValueData as String: hexText]
+        XCTAssertEqual(SystemKeychainAccess.passphrase(fromItem: attributesItem), hexText)
+    }
+
     // MARK: - Helpers
 
     private func addMountFailure(to mock: CommandMock, uuid: String) {
@@ -767,24 +811,42 @@ final class KeychainAccessMock: KeychainAccessing, @unchecked Sendable {
                 return .found(Data("different-bytes".utf8))
             }
             if let item = storage.primary[volumeUUID] {
-                return Self.lookupResult(for: item)
+                // 与真实实现一致：按主查询是否请求属性决定 SecItemCopyMatching 的返回形态。
+                let query = SystemKeychainAccess.lookupQuery(for: volumeUUID)
+                return Self.simulatedLookup(for: item, query: query)
             }
             // 与真实 fallbackQuery 一致：只有旧标记条目才会按卷名命中。
             if let volumeName,
                let item = storage.fallback[volumeName],
                item.description == SystemKeychainAccess.legacyItemDescription {
-                return Self.lookupResult(for: item)
+                let query = SystemKeychainAccess.fallbackQuery(for: volumeName)
+                return Self.simulatedLookup(for: item, query: query)
             }
             return storage.lookupErrorStatus == errSecItemNotFound ? .missing : .unreadable
         }
     }
 
-    private static func lookupResult(for item: StoredItem) -> KeychainLookup {
-        guard !item.value.isEmpty else {
+    /// 模拟 `SecItemCopyMatching` 的真实返回形态并走真实的归一化入口：
+    /// - 查询带 `kSecReturnAttributes` → 返回属性字典（含 description 与值），由
+    ///   `SystemKeychainAccess.passphrase(fromItem:)` 按 description 分流；
+    /// - 查询未带 `kSecReturnAttributes` → 只返回纯 `Data`，不经过 description 分流
+    ///   （这正是 fallbackQuery 漏属性时 v1.2.0 旧条目拿到未解码 hex 文本的成因）。
+    static func simulatedLookup(for item: StoredItem, query: [String: Any]) -> KeychainLookup {
+        let requestsAttributes = query[kSecReturnAttributes as String] as? Bool == true
+        let rawItem: CFTypeRef
+        if requestsAttributes {
+            var dictionary: [String: Any] = [kSecValueData as String: item.value]
+            if let description = item.description {
+                dictionary[kSecAttrDescription as String] = description
+            }
+            rawItem = dictionary as NSDictionary
+        } else {
+            rawItem = item.value as NSData
+        }
+        guard let data = SystemKeychainAccess.passphrase(fromItem: rawItem), !data.isEmpty else {
             return .unreadable
         }
-        let data = SystemKeychainAccess.passphrase(fromStoredValue: item.value, description: item.description)
-        return data.isEmpty ? .unreadable : .found(data)
+        return .found(data)
     }
 
     func save(passphrase: Data, volumeUUID: String, volumeName: String?) async -> OSStatus {
