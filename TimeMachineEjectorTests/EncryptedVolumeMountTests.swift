@@ -73,7 +73,7 @@ final class EncryptedVolumeMountTests: XCTestCase {
         XCTAssertEqual(mock.invocations[2].stdin?.count, 12)
         XCTAssertFalse(mock.invocations.contains { $0.executable == "/usr/bin/security" })
         let logs = recorder.messages.joined(separator: "\n")
-        XCTAssertFalse(logs.contains("01000200033000440055006600"), "口令字节不得出现在日志中")
+        XCTAssertFalse(logs.contains("010002003300440055006600"), "口令字节不得出现在日志中")
         XCTAssertTrue(logs.contains("Unlocked and mounted encrypted volume"))
     }
 
@@ -190,11 +190,23 @@ final class EncryptedVolumeMountTests: XCTestCase {
         XCTAssertEqual(primary[kSecAttrService as String] as? String, Self.uuid)
         XCTAssertEqual(primary[kSecAttrAccount as String] as? String, Self.uuid)
         XCTAssertEqual(primary[kSecReturnData as String] as? Bool, true)
+        // 主查询必须取回属性，才能按 description 分流值格式
+        XCTAssertEqual(primary[kSecReturnAttributes as String] as? Bool, true)
         XCTAssertEqual(primary[kSecMatchLimit as String] as? String, kSecMatchLimitOne as String)
+
+        // fallback 按旧标记过滤：命中的都是 v1.1 / v1.2.0 的 hex 文本条目
+        let fallback = SystemKeychainAccess.fallbackQuery(for: Self.volumeName)
+        XCTAssertEqual(fallback[kSecAttrLabel as String] as? String, Self.volumeName)
+        XCTAssertEqual(fallback[kSecAttrDescription as String] as? String, SystemKeychainAccess.legacyItemDescription)
 
         let update = SystemKeychainAccess.updateQuery(for: Self.uuid)
         XCTAssertNil(update[kSecAttrLabel as String])
         XCTAssertNil(update[kSecValueData as String])
+
+        // 更新属性同时写原始字节与 v2 标记（旧条目补录时顺带升级格式）
+        let updates = SystemKeychainAccess.updateAttributes(passphrase: Data("12345678".utf8))
+        XCTAssertEqual(updates[kSecValueData as String] as? Data, Data("12345678".utf8))
+        XCTAssertEqual(updates[kSecAttrDescription as String] as? String, SystemKeychainAccess.itemDescription)
 
         let attributes = SystemKeychainAccess.addAttributes(
             volumeUUID: Self.uuid,
@@ -203,8 +215,49 @@ final class EncryptedVolumeMountTests: XCTestCase {
         )
         XCTAssertEqual(attributes[kSecValueData as String] as? Data, Data("12345678".utf8))
         XCTAssertEqual(attributes[kSecAttrLabel as String] as? String, Self.volumeName)
-        XCTAssertEqual(attributes[kSecAttrDescription as String] as? String, "Encrypted Volume Password")
+        XCTAssertEqual(attributes[kSecAttrDescription as String] as? String, SystemKeychainAccess.itemDescription)
+        XCTAssertEqual(SystemKeychainAccess.itemDescription, "Encrypted Volume Password v2")
+        XCTAssertEqual(SystemKeychainAccess.legacyItemDescription, "Encrypted Volume Password")
         XCTAssertEqual(attributes[kSecAttrAccessible as String] as? String, kSecAttrAccessibleWhenUnlocked as String)
+    }
+
+    // MARK: - 条目值格式分流（description 是唯一判据）
+
+    func testHexDecodeUtility() {
+        XCTAssertEqual(SystemKeychainAccess.hexDecode("010002003300440055006600"), Data([0x01, 0x00, 0x02, 0x00, 0x33, 0x00, 0x44, 0x00, 0x55, 0x00, 0x66, 0x00]))
+        // 大小写混用同样可解码（hexEncode 恒为小写，此处只验证解码器宽容度）
+        XCTAssertEqual(SystemKeychainAccess.hexDecode("aB"), Data([0xAB]))
+        XCTAssertNil(SystemKeychainAccess.hexDecode(""), "空串不解码")
+        XCTAssertNil(SystemKeychainAccess.hexDecode("abc"), "奇数长度不解码")
+        XCTAssertNil(SystemKeychainAccess.hexDecode("zz"), "非 hex 字符不解码")
+        XCTAssertNil(SystemKeychainAccess.hexDecode("deadbeef "), "尾随空白不解码（分流侧才做修剪）")
+    }
+
+    func testPassphraseBranchingByDescription() {
+        let raw = Data("deadbeef".utf8)
+        // v2 标记：原始字节直用，hex 形似口令绝不解码
+        XCTAssertEqual(SystemKeychainAccess.passphrase(fromStoredValue: raw, description: SystemKeychainAccess.itemDescription), raw)
+        // 无 description（Finder/系统条目）：原始字节直用
+        XCTAssertEqual(SystemKeychainAccess.passphrase(fromStoredValue: raw, description: nil), raw)
+        // 无关 description：原始字节直用
+        XCTAssertEqual(SystemKeychainAccess.passphrase(fromStoredValue: raw, description: "Something Else"), raw)
+        // 旧标记：值是 hex 文本，解码为原始字节
+        let hexText = Data("010002003300440055006600".utf8)
+        let expected = Data([0x01, 0x00, 0x02, 0x00, 0x33, 0x00, 0x44, 0x00, 0x55, 0x00, 0x66, 0x00])
+        XCTAssertEqual(SystemKeychainAccess.passphrase(fromStoredValue: hexText, description: SystemKeychainAccess.legacyItemDescription), expected)
+        // 旧标记 + 尾随换行（CLI 输出形态）：修剪后解码
+        XCTAssertEqual(SystemKeychainAccess.passphrase(fromStoredValue: Data("0100ab\n".utf8), description: SystemKeychainAccess.legacyItemDescription), Data([0x01, 0x00, 0xAB]))
+        // 旧标记但值不是合法 hex：按原文原始字节返回（v1.1.0 兜底语义）
+        let notHex = Data("not-a-hex-passphrase!".utf8)
+        XCTAssertEqual(SystemKeychainAccess.passphrase(fromStoredValue: notHex, description: SystemKeychainAccess.legacyItemDescription), notHex)
+        // SecItemCopyMatching 返回的属性字典整体归一化
+        let item: NSDictionary = [
+            kSecAttrDescription as String: SystemKeychainAccess.legacyItemDescription,
+            kSecValueData as String: hexText
+        ]
+        XCTAssertEqual(SystemKeychainAccess.passphrase(fromItem: item), expected)
+        // 纯 Data 返回（未带属性）按原始字节处理
+        XCTAssertEqual(SystemKeychainAccess.passphrase(fromItem: raw as NSData), raw)
     }
 
     // MARK: - 补强：非加密卷、挂载点校验、钥匙串 fallback、加密状态与中文文案
@@ -436,6 +489,129 @@ final class EncryptedVolumeMountTests: XCTestCase {
         XCTAssertEqual(Settings.volumeUUIDs(from: suite), legacy)
     }
 
+    // MARK: - v1.2.0 条目值格式兼容（description 分流）
+
+    /// v1.2.0（3704dfa）补录条目：description 为旧标记，值是 hexEncode(口令) 的 hex 文本。
+    /// 读取时必须解码为原始字节再交给 diskutil，否则解锁必失败。
+    func testV120LegacyHexEntryIsDecodedBeforeUnlock() async throws {
+        let uuid = Self.uuid
+        // 合成测试值：含 NUL 的 12 字节口令，hex 文本形态即 v1.2.0 写入的字节
+        let expectedStdin = Data([0x01, 0x00, 0x02, 0x00, 0x33, 0x00, 0x44, 0x00, 0x55, 0x00, 0x66, 0x00])
+        let hexText = EncryptedVolumeKeychain.hexEncode(expectedStdin)
+        let mock = CommandMock()
+        let keychain = KeychainAccessMock()
+        let recorder = LogRecorder()
+        keychain.setPrimaryItem(
+            KeychainAccessMock.StoredItem(
+                description: SystemKeychainAccess.legacyItemDescription,
+                value: Data(hexText.utf8)
+            ),
+            for: uuid
+        )
+
+        addMountFailure(to: mock, uuid: uuid)
+        addLockedInfo(to: mock, uuid: uuid, oneShot: true)
+        mock.add(.init(match: { $0 == "/usr/sbin/diskutil" && $1 == ["apfs", "unlockVolume", uuid, "-stdinpassphrase"] }) { stdin in
+            XCTAssertEqual(stdin, expectedStdin, "hex 文本必须解码为原始口令字节")
+            return Self.result(0, output: "Unlocked and mounted APFS Volume")
+        })
+        addMountedInfo(to: mock, uuid: uuid, oneShot: true)
+
+        let succeeded = await Command.withExecutor(mock) {
+            await AppLogger.withSink({ recorder.record($0) }) {
+                await Disk.mount(uuid, keychainAccess: keychain)
+            }
+        }
+
+        XCTAssertTrue(succeeded)
+        let stdin = try XCTUnwrap(mock.invocations.first { $0.arguments.contains("unlockVolume") }?.stdin)
+        XCTAssertEqual(stdin, expectedStdin)
+        XCTAssertEqual(stdin.count, 12)
+        let logs = recorder.messages.joined(separator: "\n")
+        XCTAssertFalse(logs.contains(hexText), "hex 文本不得出现在日志中")
+        XCTAssertFalse(logs.contains("010002003300440055006600"), "口令字节不得出现在日志中")
+    }
+
+    /// v2 标记条目：值即原始字节；hex 形似口令原样透传，绝不解码。
+    func testV2EntryHexLikePassphraseIsUsedVerbatim() async throws {
+        for literal in ["12345678", "deadbeef", "cafeBABE"] {
+            let uuid = Self.uuid
+            let expectedStdin = Data(literal.utf8)
+            let mock = CommandMock()
+            let keychain = KeychainAccessMock()
+            keychain.setPrimaryItem(
+                KeychainAccessMock.StoredItem(
+                    description: SystemKeychainAccess.itemDescription,
+                    value: expectedStdin
+                ),
+                for: uuid
+            )
+
+            addMountFailure(to: mock, uuid: uuid)
+            addLockedInfo(to: mock, uuid: uuid, oneShot: true)
+            mock.add(.init(match: { $0 == "/usr/sbin/diskutil" && $1 == ["apfs", "unlockVolume", uuid, "-stdinpassphrase"] }) { stdin in
+                XCTAssertEqual(stdin, expectedStdin, "Literal \(literal) must not be hex-decoded")
+                return Self.result(0, output: "Unlocked and mounted APFS Volume")
+            })
+            addMountedInfo(to: mock, uuid: uuid, oneShot: true)
+
+            let succeeded = await Command.withExecutor(mock) {
+                await Disk.mount(uuid, keychainAccess: keychain)
+            }
+            XCTAssertTrue(succeeded, "Failed for literal \(literal)")
+        }
+    }
+
+    /// 无 description（Finder/系统条目形态）：值即原始字节，直接使用。
+    func testNoDescriptionEntryIsUsedVerbatim() async throws {
+        let uuid = Self.uuid
+        let expectedStdin = Data("5000-correct-horse".utf8)
+        let mock = CommandMock()
+        let keychain = KeychainAccessMock()
+        keychain.setPrimaryItem(
+            KeychainAccessMock.StoredItem(description: nil, value: expectedStdin),
+            for: uuid
+        )
+
+        addMountFailure(to: mock, uuid: uuid)
+        addLockedInfo(to: mock, uuid: uuid, oneShot: true)
+        mock.add(.init(match: { $0 == "/usr/sbin/diskutil" && $1 == ["apfs", "unlockVolume", uuid, "-stdinpassphrase"] }) { stdin in
+            XCTAssertEqual(stdin, expectedStdin)
+            return Self.result(0, output: "Unlocked and mounted APFS Volume")
+        })
+        addMountedInfo(to: mock, uuid: uuid, oneShot: true)
+
+        let succeeded = await Command.withExecutor(mock) {
+            await Disk.mount(uuid, keychainAccess: keychain)
+        }
+        XCTAssertTrue(succeeded)
+    }
+
+    /// v1.2.0 卷名条目（fallback 命中，旧标记）：hex 文本同样解码后使用。
+    func testV120LegacyHexFallbackEntryIsDecodedBeforeUnlock() async throws {
+        let uuid = Self.uuid
+        let expectedStdin = Data([0x11, 0x00, 0x22, 0x00, 0x33, 0x00])
+        let hexText = EncryptedVolumeKeychain.hexEncode(expectedStdin)
+        let mock = CommandMock()
+        let keychain = KeychainAccessMock()
+        keychain.setFallback(Data(hexText.utf8), for: Self.volumeName)
+
+        addMountFailure(to: mock, uuid: uuid)
+        addLockedInfo(to: mock, uuid: uuid, oneShot: true)
+        mock.add(.init(match: { $0 == "/usr/sbin/diskutil" && $1 == ["apfs", "unlockVolume", uuid, "-stdinpassphrase"] }) { stdin in
+            XCTAssertEqual(stdin, expectedStdin, "fallback 命中的 hex 文本必须解码")
+            return Self.result(0, output: "Unlocked and mounted APFS Volume")
+        })
+        addMountedInfo(to: mock, uuid: uuid, oneShot: true)
+
+        let succeeded = await Command.withExecutor(mock) {
+            await Disk.mount(uuid, keychainAccess: keychain)
+        }
+
+        XCTAssertTrue(succeeded)
+        XCTAssertEqual(keychain.lookups, [KeychainAccessMock.LookupCall(volumeUUID: uuid, volumeName: Self.volumeName)])
+    }
+
     // MARK: - Helpers
 
     private func addMountFailure(to mock: CommandMock, uuid: String) {
@@ -507,7 +683,13 @@ final class LogRecorder: @unchecked Sendable {
 }
 
 /// 钥匙串访问 mock：只保存自造测试字节，不触碰真实钥匙串。
+/// 存储形态模拟真实条目（description + 值），读取走与 SystemKeychainAccess 相同的值格式分流。
 final class KeychainAccessMock: KeychainAccessing, @unchecked Sendable {
+    struct StoredItem: Equatable, Sendable {
+        let description: String?
+        let value: Data
+    }
+
     struct SavedPassphrase: Equatable, Sendable {
         let volumeUUID: String
         let volumeName: String?
@@ -520,8 +702,8 @@ final class KeychainAccessMock: KeychainAccessing, @unchecked Sendable {
     }
 
     private let state = OSAllocatedUnfairLock<(
-        primary: [String: Data],
-        fallback: [String: Data],
+        primary: [String: StoredItem],
+        fallback: [String: StoredItem],
         lookupErrorStatus: OSStatus,
         saveStatus: OSStatus,
         corruptReadback: Bool,
@@ -539,20 +721,27 @@ final class KeychainAccessMock: KeychainAccessing, @unchecked Sendable {
         )
     )
 
-    func setPrimary(_ data: Data?, for volumeUUID: String) {
+    /// 默认无 description（Finder/系统条目形态）：值即原始字节。
+    func setPrimary(_ data: Data?, for volumeUUID: String, description: String? = nil) {
+        setPrimaryItem(data.map { StoredItem(description: description, value: $0) }, for: volumeUUID)
+    }
+
+    /// 直接设置完整条目（例如 v1.2.0 的旧标记 hex 文本条目）。
+    func setPrimaryItem(_ item: StoredItem?, for volumeUUID: String) {
         state.withLock { storage in
-            if let data {
-                storage.primary[volumeUUID] = data
+            if let item {
+                storage.primary[volumeUUID] = item
             } else {
                 storage.primary.removeValue(forKey: volumeUUID)
             }
         }
     }
 
-    func setFallback(_ data: Data?, for volumeName: String) {
+    /// 卷名 fallback 默认按旧标记存储（与 fallbackQuery 的 description 过滤一致）。
+    func setFallback(_ data: Data?, for volumeName: String, description: String? = SystemKeychainAccess.legacyItemDescription) {
         state.withLock { storage in
             if let data {
-                storage.fallback[volumeName] = data
+                storage.fallback[volumeName] = StoredItem(description: description, value: data)
             } else {
                 storage.fallback.removeValue(forKey: volumeName)
             }
@@ -577,14 +766,25 @@ final class KeychainAccessMock: KeychainAccessing, @unchecked Sendable {
             if storage.corruptReadback {
                 return .found(Data("different-bytes".utf8))
             }
-            if let data = storage.primary[volumeUUID] {
-                return data.isEmpty ? .unreadable : .found(data)
+            if let item = storage.primary[volumeUUID] {
+                return Self.lookupResult(for: item)
             }
-            if let volumeName, let data = storage.fallback[volumeName] {
-                return data.isEmpty ? .unreadable : .found(data)
+            // 与真实 fallbackQuery 一致：只有旧标记条目才会按卷名命中。
+            if let volumeName,
+               let item = storage.fallback[volumeName],
+               item.description == SystemKeychainAccess.legacyItemDescription {
+                return Self.lookupResult(for: item)
             }
             return storage.lookupErrorStatus == errSecItemNotFound ? .missing : .unreadable
         }
+    }
+
+    private static func lookupResult(for item: StoredItem) -> KeychainLookup {
+        guard !item.value.isEmpty else {
+            return .unreadable
+        }
+        let data = SystemKeychainAccess.passphrase(fromStoredValue: item.value, description: item.description)
+        return data.isEmpty ? .unreadable : .found(data)
     }
 
     func save(passphrase: Data, volumeUUID: String, volumeName: String?) async -> OSStatus {
@@ -597,7 +797,11 @@ final class KeychainAccessMock: KeychainAccessing, @unchecked Sendable {
             guard storage.saveStatus == errSecSuccess else {
                 return storage.saveStatus
             }
-            storage.primary[volumeUUID] = passphrase
+            // 与真实实现一致：写入原始字节并升级为 v2 标记。
+            storage.primary[volumeUUID] = StoredItem(
+                description: SystemKeychainAccess.itemDescription,
+                value: passphrase
+            )
             return errSecSuccess
         }
     }
@@ -608,6 +812,11 @@ final class KeychainAccessMock: KeychainAccessing, @unchecked Sendable {
 
     var saves: [SavedPassphrase] {
         state.withLock { $0.saves }
+    }
+
+    /// 读取主存储条目（供升级断言：description 与值）。
+    func primaryItem(for volumeUUID: String) -> StoredItem? {
+        state.withLock { $0.primary[volumeUUID] }
     }
 }
 

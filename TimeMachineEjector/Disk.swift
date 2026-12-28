@@ -298,24 +298,36 @@ protocol KeychainAccessing: Sendable {
 
 /// 通过 Security.framework 直接读写登录钥匙串中的 generic password。
 /// 读取使用 `SecItemCopyMatching` 返回原始 `Data`，不存在 hex 歧义；授权属于本 app 而非 `/usr/bin/security`。
+///
+/// 条目值格式（description 是唯一判据，绝不用「值像 hex 就解码」的启发式）：
+/// - description == `legacyItemDescription`（v1.1 / v1.2.0 经 `/usr/bin/security` 写入）：
+///   值是 `hexEncode(口令)` 的 hex 文本，读取时解码为原始字节；
+/// - description == `itemDescription`（v1.2.1 起）或无 description（Finder/系统条目）：
+///   值就是口令原始字节，直接使用。纯 hex 形似口令（如 `deadbeef`）在这类条目下绝不会被误解码。
 struct SystemKeychainAccess: KeychainAccessing {
-    private static let itemDescription = "Encrypted Volume Password"
+    /// v1.1 / v1.2.0 的条目标记：值是 hexEncode(口令) 的 hex 文本。
+    static let legacyItemDescription = "Encrypted Volume Password"
+    /// v1.2.1 起的条目标记：值是口令原始字节。
+    static let itemDescription = "Encrypted Volume Password v2"
 
+    /// 主查询按卷 UUID 定位，并同时取回属性与值，供读取时按 description 分流。
     static func lookupQuery(for volumeUUID: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: volumeUUID,
             kSecAttrAccount as String: volumeUUID,
             kSecReturnData as String: true,
+            kSecReturnAttributes as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
     }
 
+    /// 卷名 fallback 按旧标记过滤，命中的都是 v1.1 / v1.2.0 条目（hex 文本）。
     static func fallbackQuery(for volumeName: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrLabel as String: volumeName,
-            kSecAttrDescription as String: itemDescription,
+            kSecAttrDescription as String: legacyItemDescription,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
@@ -330,6 +342,14 @@ struct SystemKeychainAccess: KeychainAccessing {
         ]
     }
 
+    /// 更新属性：写入原始字节，并把 description 升级为 v2 标记（旧条目补录时顺带迁移格式）。
+    static func updateAttributes(passphrase: Data) -> [String: Any] {
+        [
+            kSecValueData as String: passphrase,
+            kSecAttrDescription as String: itemDescription
+        ]
+    }
+
     static func addAttributes(volumeUUID: String, volumeName: String?, passphrase: Data) -> [String: Any] {
         var attributes = updateQuery(for: volumeUUID)
         attributes[kSecAttrDescription as String] = itemDescription
@@ -339,6 +359,66 @@ struct SystemKeychainAccess: KeychainAccessing {
         attributes[kSecValueData as String] = passphrase
         attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
         return attributes
+    }
+
+    /// 十六进制文本解码为原始字节；长度为奇数、含非 hex 字符或为空时返回 nil。
+    static func hexDecode(_ text: String) -> Data? {
+        guard !text.isEmpty, text.count % 2 == 0 else {
+            return nil
+        }
+        var bytes = [UInt8]()
+        bytes.reserveCapacity(text.count / 2)
+        var iterator = text.unicodeScalars.makeIterator()
+        while let high = iterator.next(), let low = iterator.next() {
+            guard let highValue = hexValue(high), let lowValue = hexValue(low) else {
+                return nil
+            }
+            bytes.append(highValue << 4 | lowValue)
+        }
+        return Data(bytes)
+    }
+
+    private static func hexValue(_ scalar: Unicode.Scalar) -> UInt8? {
+        switch scalar {
+        case "0"..."9":
+            return UInt8(scalar.value - Unicode.Scalar("0").value)
+        case "a"..."f":
+            return UInt8(scalar.value - Unicode.Scalar("a").value + 10)
+        case "A"..."F":
+            return UInt8(scalar.value - Unicode.Scalar("A").value + 10)
+        default:
+            return nil
+        }
+    }
+
+    /// 把存储值按条目 description 分流为口令原始字节（确定性判据，见类型注释）。
+    /// 旧标记条目在 hex 解码失败时按原文原始字节返回，与 v1.1.0 的 decodePassphrase 兜底语义一致。
+    static func passphrase(fromStoredValue value: Data, description: String?) -> Data {
+        guard description == legacyItemDescription else {
+            return value
+        }
+        let text = String(decoding: value, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if let decoded = hexDecode(text) {
+            return decoded
+        }
+        return value
+    }
+
+    /// 把 `SecItemCopyMatching` 的返回值归一化为口令原始字节。
+    /// `kSecReturnAttributes = true` 时返回属性字典，按其 description 分流；
+    /// 兜底处理纯 `Data` 返回（无属性即视为原始字节）。
+    static func passphrase(fromItem item: CFTypeRef?) -> Data? {
+        if let data = item as? Data {
+            return data
+        }
+        guard let attributes = item as? [String: Any],
+              let data = attributes[kSecValueData as String] as? Data
+        else {
+            return nil
+        }
+        let description = attributes[kSecAttrDescription as String] as? String
+        return passphrase(fromStoredValue: data, description: description)
     }
 
     func lookup(for volumeUUID: String, volumeName: String?) async -> KeychainLookup {
@@ -354,7 +434,7 @@ struct SystemKeychainAccess: KeychainAccessing {
                     let status = SecItemCopyMatching(query as CFDictionary, &item)
                     switch status {
                     case errSecSuccess:
-                        guard let data = item as? Data, !data.isEmpty else {
+                        guard let data = Self.passphrase(fromItem: item), !data.isEmpty else {
                             AppLogger.error("Empty keychain entry for encrypted volume \(volumeUUID)")
                             sawUnreadable = true
                             continue
@@ -378,7 +458,7 @@ struct SystemKeychainAccess: KeychainAccessing {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
                 let query = Self.updateQuery(for: volumeUUID)
-                let updates: [String: Any] = [kSecValueData as String: passphrase]
+                let updates = Self.updateAttributes(passphrase: passphrase)
                 var status = SecItemUpdate(query as CFDictionary, updates as CFDictionary)
                 if status == errSecItemNotFound {
                     let attributes = Self.addAttributes(

@@ -100,7 +100,7 @@
 | 语言 ▸ | 跟随系统 / 简体中文 / English |
 | 检查更新… | 手动检查 GitHub 是否有新版本 |
 | 启动时检查更新 | 勾选后启动时自动检查（默认关闭） |
-| 关于 TimeMachineEjector Encrypted 1.2.0 | 打开项目 GitHub 页面 |
+| 关于 TimeMachineEjector Encrypted 1.2.1 | 打开项目 GitHub 页面 |
 | 退出 | 退出应用（⌘Q） |
 
 ### 语言切换
@@ -150,13 +150,13 @@ open "tmejector://selfcheck"   # 运行自检
 
 ## 构建与测试
 
-需要 macOS 13 及以上、Xcode。bundle id 为 `com.blueanima.TimeMachineEjectorEncrypted`，显示名为 `TimeMachineEjector Encrypted`，版本 `1.2.0`。
+需要 macOS 13 及以上、Xcode。bundle id 为 `com.blueanima.TimeMachineEjectorEncrypted`，显示名为 `TimeMachineEjector Encrypted`，版本 `1.2.1`。
 
 ```sh
 # 构建
 xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
 
-# 运行单元测试（135 项：解析、状态与文案双语、加密卷解锁、权限三态、迁移与持久化、失败引导、自检、通知、更新检查、URL scheme、CLI、性能缓存）
+# 运行单元测试（142 项：解析、状态与文案双语、加密卷解锁与钥匙串值格式兼容、权限三态、迁移与持久化、失败引导、自检、通知、更新检查、URL scheme、CLI、性能缓存）
 xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
 ```
 
@@ -201,6 +201,16 @@ xcrun xctest "build/Build/Products/Debug/TimeMachineEjector Encrypted.app/Conten
 - 应用不收集遥测，也不含自动更新组件。
 
 ## 更新日志
+
+### v1.2.1 — 2026-12-28
+
+安全与正确性修复：
+
+- 钥匙串读写改为 Security.framework（`SecItemAdd` / `SecItemUpdate` / `SecItemCopyMatching`）：授权归属本 app，不再经 `/usr/bin/security` 与命令行参数传递；口令只以原始字节经 stdin 交给 `diskutil`。
+- 形似十六进制的正常口令（如 `12345678`、`deadbeef`）不再有被误解码的风险：条目 description 是唯一的值格式判据。
+- 兼容 v1.2.0 补录写入的钥匙串条目（值以 hex 文本保存）：读取时自动解码使用，用户补录时自动升级为原始字节格式，**无需任何手动操作**；Finder/系统写入的条目按原始字节直接使用。
+- 修复向 `diskutil` 写入口令时子进程提前退出可能触发 SIGPIPE 导致应用退出的问题（`F_SETNOSIGPIPE`）。
+- 单元测试增至 142 项。
 
 ### v1.2.0 — 2026-12-27
 

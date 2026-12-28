@@ -100,7 +100,7 @@ The menu bar icon (an external-drive symbol with a Time Machine badge while a ba
 | Language ▸ | Follow System / 简体中文 / English |
 | Check for Updates… | manually check GitHub for a newer version |
 | Check for Updates on Launch | tick to check automatically at launch (off by default) |
-| About TimeMachineEjector Encrypted 1.2.0 | Opens the project's GitHub page |
+| About TimeMachineEjector Encrypted 1.2.1 | Opens the project's GitHub page |
 | Quit | Quits the app (⌘Q) |
 
 ### Language switching
@@ -150,13 +150,13 @@ Or run the executable with `--cli` (no menu, no dialogs, no notifications):
 
 ## Build & Test
 
-Requires macOS 13 or later and Xcode. Bundle id `com.blueanima.TimeMachineEjectorEncrypted`, display name `TimeMachineEjector Encrypted`, version `1.2.0`.
+Requires macOS 13 or later and Xcode. Bundle id `com.blueanima.TimeMachineEjectorEncrypted`, display name `TimeMachineEjector Encrypted`, version `1.2.1`.
 
 ```sh
 # Build
 xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
 
-# Run unit tests (135 tests: parsing, bilingual status/text, encrypted unlock, three-state permission probe, migration, persistence, failure guide, self-check, notifications, update check, URL scheme, CLI, performance cache)
+# Run unit tests (142 tests: parsing, bilingual status/text, encrypted unlock & keychain value-format compatibility, three-state permission probe, migration, persistence, failure guide, self-check, notifications, update check, URL scheme, CLI, performance cache)
 xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
 ```
 
@@ -202,6 +202,16 @@ No. It only mounts/unlocks and ejects volumes, and calls `tmutil` to query statu
 - No telemetry and no auto-update component.
 
 ## Changelog
+
+### v1.2.1 — 2026-12-28
+
+Security and correctness fixes:
+
+- Keychain reads/writes now go through the Security framework (`SecItemAdd` / `SecItemUpdate` / `SecItemCopyMatching`): authorization belongs to the app itself, and passphrases are never passed via `/usr/bin/security` or command-line arguments; they reach `diskutil` only as raw bytes over stdin.
+- Passphrases that merely look like hex (e.g. `12345678`, `deadbeef`) can no longer be mis-decoded: the item description is the sole determinant of the value format.
+- Compatible with keychain entries saved by the v1.2.0 recovery dialog (values stored as hex text): they are decoded automatically on read and upgraded to raw bytes the next time the passphrase is re-entered — **no manual action needed**. Finder/system-created entries are used as raw bytes directly.
+- Fixed a crash where an early-exiting `diskutil` child process could raise SIGPIPE while the passphrase was being written to stdin (`F_SETNOSIGPIPE`).
+- Unit tests expanded to 142.
 
 ### v1.2.0 — 2026-12-27
 

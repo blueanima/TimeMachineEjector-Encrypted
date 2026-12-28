@@ -263,6 +263,7 @@ final class V12DiskKeychainTests: XCTestCase {
             passphrase: Data("aabb".utf8)
         )
         XCTAssertNil(none[kSecAttrLabel as String])
+        XCTAssertEqual(none[kSecAttrDescription as String] as? String, SystemKeychainAccess.itemDescription)
 
         let empty = SystemKeychainAccess.addAttributes(
             volumeUUID: uuid,
@@ -270,7 +271,41 @@ final class V12DiskKeychainTests: XCTestCase {
             passphrase: Data("aabb".utf8)
         )
         XCTAssertNil(empty[kSecAttrLabel as String])
-        XCTAssertEqual(empty[kSecAttrDescription as String] as? String, "Encrypted Volume Password")
+        XCTAssertEqual(empty[kSecAttrDescription as String] as? String, SystemKeychainAccess.itemDescription)
+        XCTAssertEqual(SystemKeychainAccess.itemDescription, "Encrypted Volume Password v2")
+    }
+
+    /// 补录升级：旧标记 hex 条目在 save 后 description 升级为 v2，值变为原始字节。
+    func testWriterUpgradesLegacyHexEntryToV2RawBytes() async {
+        let uuid = Self.uuid
+        let legacyPassphrase = Data([0x01, 0x00, 0xFF])
+        let legacyHexText = EncryptedVolumeKeychain.hexEncode(legacyPassphrase)
+        let newPassphrase = Data("re-entered-pass".utf8)
+        let keychain = KeychainAccessMock()
+        // 预置 v1.2.0 形态条目：旧标记 + hex 文本值
+        keychain.setPrimaryItem(
+            KeychainAccessMock.StoredItem(
+                description: SystemKeychainAccess.legacyItemDescription,
+                value: Data(legacyHexText.utf8)
+            ),
+            for: uuid
+        )
+
+        let saved = await SecurityKeychainWriter(access: keychain).save(
+            passphrase: newPassphrase,
+            volumeUUID: uuid,
+            volumeName: Self.volumeName
+        )
+
+        XCTAssertTrue(saved)
+        let item = keychain.primaryItem(for: uuid)
+        XCTAssertEqual(item?.description, SystemKeychainAccess.itemDescription, "旧条目补录后 description 必须升级为 v2")
+        XCTAssertEqual(item?.value, newPassphrase, "旧条目补录后值必须是原始字节")
+        // 升级后的读取：v2 标记 → 原始字节直用
+        let lookup = await EncryptedVolumeKeychain.lookup(for: uuid, volumeName: nil, access: keychain)
+        XCTAssertEqual(lookup, .found(newPassphrase))
+        // 补录前预置的旧 hex 文本不得再被当作口令
+        XCTAssertNotEqual(lookup, .found(Data(legacyHexText.utf8)))
     }
 
     func testWriterFailsWhenReadbackDiffers() async {
