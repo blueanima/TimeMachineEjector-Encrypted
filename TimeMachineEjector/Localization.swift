@@ -145,6 +145,31 @@ struct L10n: Equatable {
         isChinese ? "关于 \(appName) \(version)" : "About \(appName) \(version)"
     }
 
+    // MARK: - 关于窗口（v1.3.3）
+
+    var aboutDescription: String {
+        pick(
+            "为加密 Time Machine 备份卷提供自动解锁、备份与完成后自动卸载。",
+            "Automatically unlocks encrypted Time Machine backup volumes, runs backups, and ejects the disk when done."
+        )
+    }
+
+    func aboutVersion(version: String, build: String) -> String {
+        pick("版本 \(version) (build \(build))", "Version \(version) (build \(build))")
+    }
+
+    var aboutPermissionsButton: String {
+        pick("权限检查", "Permissions")
+    }
+
+    var aboutGitHubButton: String {
+        pick("项目主页", "Project Home")
+    }
+
+    var aboutDiagnosticsCopied: String {
+        pick("已复制到剪贴板", "Copied to Clipboard")
+    }
+
     func quit(appName: String) -> String {
         isChinese ? "退出 \(appName)" : "Quit \(appName)"
     }

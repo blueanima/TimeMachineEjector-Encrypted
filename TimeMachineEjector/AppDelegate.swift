@@ -58,9 +58,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let otherDestinationsItem = NSMenuItem()
     private let launchAtLoginItem = NSMenuItem()
     private let notificationsItem = NSMenuItem()
-    private let permissionsItem = NSMenuItem()
-    private let selfCheckItem = NSMenuItem()
-    private let copyDiagnosticsItem = NSMenuItem()
     private let languageItem = NSMenuItem()
     private let checkForUpdatesItem = NSMenuItem()
     private let checkUpdatesOnLaunchItem = NSMenuItem()
@@ -98,6 +95,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var failureController: FailureGuideWindowController?
     private var selfCheckController: SelfCheckWindowController?
     private var passphraseController: PassphraseWindowController?
+    /// v1.3.3 权限检查 / 自检 / 诊断信息 / 项目主页的集中入口
+    private var aboutController: AboutWindowController?
     private var pendingUnlock: PendingUnlock?
     /// 密码写入实现（单测可替换为 mock）。
     private var passphraseWriter: any PassphraseWriting = SecurityKeychainWriter()
@@ -281,19 +280,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ejectNowItem.action = #selector(AppDelegate.ejectNow(_:))
         launchAtLoginItem.action = #selector(AppDelegate.toggleLaunchAtLogin(_:))
         notificationsItem.action = #selector(AppDelegate.toggleNotifications(_:))
-        permissionsItem.action = #selector(AppDelegate.showPermissions(_:))
-        selfCheckItem.action = #selector(AppDelegate.showSelfCheck(_:))
-        copyDiagnosticsItem.action = #selector(AppDelegate.copyDiagnostics(_:))
         checkForUpdatesItem.action = #selector(AppDelegate.checkForUpdatesAction(_:))
         checkUpdatesOnLaunchItem.action = #selector(AppDelegate.toggleCheckUpdatesOnLaunch(_:))
-        aboutItem.action = #selector(AppDelegate.openGitHub(_:))
+        aboutItem.action = #selector(AppDelegate.showAbout(_:))
         quitItem.action = #selector(AppDelegate.quit(_:))
         quitItem.keyEquivalent = "q"
         let targetedItems: [NSMenuItem] = [
             disableAutoEjectItem, keepMountedItem, backUpNowItem, enterTimeMachineItem, staleBackupItem, failureItem,
             unlockItem, enterPassphraseItem, ejectNowItem, otherDestinationsItem, launchAtLoginItem,
-            notificationsItem, permissionsItem, selfCheckItem, copyDiagnosticsItem,
-            checkForUpdatesItem, checkUpdatesOnLaunchItem, aboutItem, quitItem,
+            notificationsItem, checkForUpdatesItem, checkUpdatesOnLaunchItem, aboutItem, quitItem,
         ]
         for item in targetedItems {
             item.target = self
@@ -310,34 +305,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         languageItem.submenu = languageMenu
 
-        menu.addItem(disableAutoEjectItem)
-        menu.addItem(keepMountedItem)
-        menu.addItem(.separator())
-        menu.addItem(backUpNowItem)
-        menu.addItem(enterTimeMachineItem)
-        menu.addItem(diskItem)
-        menu.addItem(latestBackupItem)
-        menu.addItem(staleBackupItem)
-        menu.addItem(encryptionStatusItem)
-        menu.addItem(failureItem)
-        menu.addItem(.separator())
-        menu.addItem(unlockItem)
-        menu.addItem(enterPassphraseItem)
-        menu.addItem(ejectNowItem)
-        menu.addItem(otherDestinationsItem)
-        menu.addItem(.separator())
-        menu.addItem(launchAtLoginItem)
-        menu.addItem(notificationsItem)
-        menu.addItem(permissionsItem)
-        menu.addItem(selfCheckItem)
-        menu.addItem(copyDiagnosticsItem)
-        menu.addItem(.separator())
-        menu.addItem(languageItem)
-        menu.addItem(.separator())
-        menu.addItem(checkForUpdatesItem)
-        menu.addItem(checkUpdatesOnLaunchItem)
-        menu.addItem(aboutItem)
-        menu.addItem(quitItem)
+        // 菜单条目顺序由 MainMenuModel 唯一定义；权限检查 / 自检 / 诊断信息已并入「关于」窗口
+        let itemByKind: [MainMenuModel.ItemKind: NSMenuItem] = [
+            .disableAutoEject: disableAutoEjectItem,
+            .keepMounted: keepMountedItem,
+            .backUpNow: backUpNowItem,
+            .enterTimeMachine: enterTimeMachineItem,
+            .diskStatus: diskItem,
+            .latestBackup: latestBackupItem,
+            .staleBackup: staleBackupItem,
+            .encryptionStatus: encryptionStatusItem,
+            .failure: failureItem,
+            .unlock: unlockItem,
+            .enterPassphrase: enterPassphraseItem,
+            .ejectNow: ejectNowItem,
+            .otherDestinations: otherDestinationsItem,
+            .launchAtLogin: launchAtLoginItem,
+            .notifications: notificationsItem,
+            .language: languageItem,
+            .checkForUpdates: checkForUpdatesItem,
+            .checkUpdatesOnLaunch: checkUpdatesOnLaunchItem,
+            .about: aboutItem,
+            .quit: quitItem,
+        ]
+        for entry in MainMenuModel.entries {
+            switch entry {
+            case .separator:
+                menu.addItem(.separator())
+            case .item(let kind):
+                if let item = itemByKind[kind] {
+                    menu.addItem(item)
+                }
+            }
+        }
         statusItem.menu = menu
 
         applyLocalization()
@@ -362,9 +362,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         launchAtLoginItem.state = Settings.isLaunchAtLoginEnabled ? .on : .off
         notificationsItem.title = l10n.notificationsMenu
         notificationsItem.state = Settings.notificationsEnabled ? .on : .off
-        permissionsItem.title = fullDiskAccessStatus == .denied ? l10n.permissionsMenuItemDenied : l10n.permissionsMenuItem
-        selfCheckItem.title = l10n.runSelfCheck
-        copyDiagnosticsItem.title = l10n.copyDiagnostics
         checkForUpdatesItem.title = availableUpdateVersion.map { l10n.updateAvailableMenu(version: $0.description) } ?? l10n.checkForUpdates
         checkUpdatesOnLaunchItem.title = l10n.checkForUpdatesOnLaunch
         checkUpdatesOnLaunchItem.state = Settings.checkForUpdatesOnLaunch ? .on : .off
@@ -378,6 +375,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.title = l10n.languageOption(option)
             item.state = option == stored ? .on : .off
         }
+        aboutController?.refreshLocalization()
     }
 
     /// 按当前语言刷新动态状态文案：磁盘状态、最近备份、加密卷状态、失败项与状态栏图标。
@@ -1022,6 +1020,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let report = makeDiagnosticsReport()
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(report, forType: .string)
+            aboutController?.showDiagnosticsCopied()
             AppLogger.notice("Diagnostics copied to clipboard")
         }
     }
@@ -1270,8 +1269,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         fullDiskAccessStatus = status
         // 同步给返回监听，避免下一次轮询把同一变化重复上报
         permissionReturnWatcher?.record(status: status)
-        // 菜单项标题带「未授权」提示
-        permissionsItem.title = status == .denied ? L10n.current.permissionsMenuItemDenied : L10n.current.permissionsMenuItem
+        // 同步「关于」窗口中的权限状态展示
+        aboutController?.update(status: status)
         permissionController?.update(status: status, showsLater: permissionWindowShowsLater)
         // 授权恢复后清除因沙箱被拒导致的失败提示
         if status == .granted, lastFailure?.code == .sandboxDenied {
@@ -1516,12 +1515,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc private func showPermissions(_ sender: NSMenuItem) {
+    /// 打开「关于」主窗口：权限检查、运行自检、复制诊断信息与项目主页均收归于此。
+    @objc private func showAbout(_ sender: Any?) {
+        guard !isRunningTests else { return }
+        let controller = aboutController ?? AboutWindowController()
+        controller.onPermissions = { [weak self] in
+            self?.showPermissions(nil)
+        }
+        controller.onSelfCheck = { [weak self] in
+            self?.showSelfCheck(nil)
+        }
+        controller.onCopyDiagnostics = { [weak self] in
+            self?.copyDiagnostics(nil)
+        }
+        controller.onOpenGitHub = { [weak self] in
+            self?.openGitHub(nil)
+        }
+        controller.onClose = { [weak self] in
+            self?.aboutController = nil
+        }
+        aboutController = controller
+        controller.update(status: fullDiskAccessStatus)
+        controller.refreshLocalization()
+        NSApp.activate(ignoringOtherApps: true)
+        controller.showWindow(nil)
+        controller.window?.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func showPermissions(_ sender: Any?) {
         updateFullDiskAccess(promptIfNeeded: false)
         showPermissionWindow(showsLater: false)
     }
 
-    @objc private func openGitHub(_ sender: NSMenuItem) {
+    @objc private func openGitHub(_ sender: Any?) {
         NSWorkspace.shared.open(URL(string: "https://github.com/blueanima/TimeMachineEjector-Encrypted")!)
     }
 

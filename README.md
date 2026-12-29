@@ -12,7 +12,7 @@
 | --- | --- |
 | ![中文菜单](screenshots/menu-zh.png) | ![English menu](screenshots/menu-en.png) |
 
-菜单「运行自检…」会逐项检查配置是否就绪（完全磁盘访问权限、备份目的地、卷 UUID、钥匙串密码、解锁能力、登录启动、自动备份）：
+「关于」窗口中的「运行自检…」会逐项检查配置是否就绪（完全磁盘访问权限、备份目的地、卷 UUID、钥匙串密码、解锁能力、登录启动、自动备份）：
 
 | 运行自检（中文） | Run Self-Check (English) |
 | --- | --- |
@@ -36,9 +36,9 @@
 - **备份结束自动卸载**：备份真正结束后卸载整个物理盘（不弹出、不断电），方便下次备份重新挂载；卸载完成后菜单显示「已卸载（可安全拔出）」。
 - **手动解锁**：菜单「解锁并挂载备份卷」只解锁挂载、不启动备份；仅在卷已卸载且处于加密锁定状态时可用。
 - **状态一目了然**：菜单内显示备份状态与进度百分比（`正在备份… 42%`）、最近备份时间、加密卷状态（`DATA：已加密 · 已锁定`）。
-- **权限检查与指引式引导**：启动时检查「完全磁盘访问权限」，未授权时弹出窗口说明原因并提供三步操作指引，可一键打开系统设置的对应页面；授权后切回应用会自动刷新为「已授权」；菜单「权限检查…」可随时查看。
+- **权限检查与指引式引导**：启动时检查「完全磁盘访问权限」，未授权时弹出窗口说明原因并提供三步操作指引，可一键打开系统设置的对应页面；授权后切回应用会自动刷新为「已授权」；「关于」窗口中的「权限检查」可随时查看。
 - **失败原因可见**：解锁/挂载/卸载失败时，菜单显示具体原因（如「找不到钥匙串密码」「被系统隐私沙箱拦截」「磁盘上其它卷正在使用」），点击弹出引导窗口给出处理步骤与一键操作。
-- **首次自检**：菜单「运行自检…」逐项检查配置是否就绪，失败项给出明确指引；也用于快速排查「我装了但没自动跑」的问题。
+- **首次自检**：「关于」窗口中的「运行自检…」逐项检查配置是否就绪，失败项给出明确指引；也用于快速排查「我装了但没自动跑」的问题。
 - **钥匙串密码补录**：当钥匙串里没有备份卷密码时，弹出安全输入框，输入一次、验证通过后自动写入登录钥匙串，之后自动备份无需再输入。
 - **系统通知**：备份完成、备份失败、备份超期时发本地通知（可开关），点击通知直达对应引导。
 - **备份进度与异常角标**：菜单栏图标旁显示备份进度百分比（`42%`），异常或备份超期时显示警示角标。
@@ -50,12 +50,12 @@
 
 ## 下载
 
-从 [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) 下载最新版本（当前 **v1.3.2**）：
+从 [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) 下载最新版本（当前 **v1.3.3**）：
 
 | 文件 | 说明 |
 | --- | --- |
-| [`TimeMachineEjector-Encrypted-v1.3.2.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.2/TimeMachineEjector-Encrypted-v1.3.2.dmg) | 推荐。打开后把应用拖入「应用程序」文件夹即可 |
-| [`TimeMachineEjector-Encrypted-v1.3.2.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.2/TimeMachineEjector-Encrypted-v1.3.2.zip) | 解压后得到 `TimeMachineEjector Encrypted.app` |
+| [`TimeMachineEjector-Encrypted-v1.3.3.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.3/TimeMachineEjector-Encrypted-v1.3.3.dmg) | 推荐。打开后把应用拖入「应用程序」文件夹即可 |
+| [`TimeMachineEjector-Encrypted-v1.3.3.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.3/TimeMachineEjector-Encrypted-v1.3.3.zip) | 解压后得到 `TimeMachineEjector Encrypted.app` |
 
 系统要求：macOS 13 及以上（在 macOS 27.3 / Apple Silicon 上开发与实测）。
 
@@ -95,13 +95,10 @@
 | 其他备份卷 ▸ | 多个目的地时列出各卷状态与手动解锁 |
 | 登录时启动 | 开机登录后自动运行 |
 | 系统通知 | 开关备份完成/失败/超期通知 |
-| 权限检查… | 随时打开权限引导窗口；未授权时显示为「权限检查…（未授权）」 |
-| 运行自检… | 逐项检查配置是否就绪 |
-| 复制诊断信息 | 复制脱敏后的诊断信息（版本/系统/状态/日志）到剪贴板 |
 | 语言 ▸ | 跟随系统 / 简体中文 / English |
 | 检查更新… | 手动检查 GitHub 是否有新版本 |
 | 启动时检查更新 | 勾选后启动时自动检查（默认关闭） |
-| 关于 TimeMachineEjector Encrypted 1.3.2 | 打开项目 GitHub 页面 |
+| 关于 TimeMachineEjector Encrypted 1.3.3 | 打开「关于」主窗口：查看应用图标/版本与完全磁盘访问权限状态，内含「权限检查」「运行自检…」「复制诊断信息」「项目主页」四个按钮（v1.3.3 起权限检查、自检与诊断信息已并入此窗口，不再单独占用菜单栏） |
 | 退出 | 退出应用（⌘Q） |
 
 ### 语言切换
@@ -113,7 +110,7 @@
 解锁加密卷时，`diskutil apfs unlockVolume` 需要「完全磁盘访问权限」。没有权限时 macOS 隐私沙箱会拒绝该操作（错误 `-69464`，`This operation is restricted by Sandbox`）。
 
 - 应用启动时会自动检测；未授权则弹出引导窗口，列出三步操作与「打开系统设置」按钮；从系统设置授权后切回应用，状态会自动刷新为「已授权」。
-- 引导窗口可勾选「不再自动提示」，之后仍可通过菜单「权限检查…」手动打开。
+- 引导窗口可勾选「不再自动提示」，之后仍可通过「关于」窗口中的「权限检查」手动打开。
 - 若「立即备份」或手动解锁因沙箱限制失败，应用也会弹出权限引导窗口，避免误以为是密码错误。
 
 ### URL scheme 与命令行
@@ -151,13 +148,13 @@ open "tmejector://selfcheck"   # 运行自检
 
 ## 构建与测试
 
-需要 macOS 13 及以上、Xcode。bundle id 为 `com.blueanima.TimeMachineEjectorEncrypted`，显示名为 `TimeMachineEjector Encrypted`，版本 `1.3.2`。
+需要 macOS 13 及以上、Xcode。bundle id 为 `com.blueanima.TimeMachineEjectorEncrypted`，显示名为 `TimeMachineEjector Encrypted`，版本 `1.3.3`。
 
 ```sh
 # 构建
 xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
 
-# 运行单元测试（177 项：解析、状态与文案双语、菜单栏图标状态、加密卷解锁与钥匙串值格式兼容、权限三态、迁移与持久化、失败引导、自检、通知、更新检查、URL scheme、CLI、性能缓存、进入时间机器入口）
+# 运行单元测试（185 项：解析、状态与文案双语、菜单栏图标状态、加密卷解锁与钥匙串值格式兼容、权限三态、迁移与持久化、失败引导、自检、通知、更新检查、URL scheme、CLI、性能缓存、进入时间机器入口、菜单栏精简与关于窗口）
 xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
 ```
 
@@ -181,7 +178,7 @@ xcrun xctest "build/Build/Products/Debug/TimeMachineEjector Encrypted.app/Conten
 ## 常见问题
 
 **解锁失败，错误 `-69464` / `This operation is restricted by Sandbox`？**
-缺少「完全磁盘访问权限」。通过菜单「权限检查…」按引导授权后重试；授权后仍失败时退出并重新启动应用。
+缺少「完全磁盘访问权限」。通过「关于」窗口中的「权限检查」按引导授权后重试；授权后仍失败时退出并重新启动应用。
 
 **菜单里没有显示加密状态，或「解锁并挂载备份卷」是灰色的？**
 加密卷状态只在备份卷已连接且为加密 APFS 卷时显示；手动解锁项只在卷已卸载且处于锁定状态时可用。卷未连接时状态行显示「未连接」。
@@ -198,10 +195,20 @@ xcrun xctest "build/Build/Products/Debug/TimeMachineEjector Encrypted.app/Conten
 ## 隐私
 
 - 密码与十六进制值不会出现在命令行参数、日志或任何文件中；日志只记录卷 UUID、命令状态码、错误文本与权限状态名。
-- 应用不联网上传任何数据（「关于」菜单仅打开项目 GitHub 页面）。
+- 应用不联网上传任何数据（「关于」窗口中的「项目主页」仅打开项目 GitHub 页面）。
 - 应用不收集遥测，也不含自动更新组件。
 
 ## 更新日志
+
+### v1.3.3 — 2026-12-29
+
+菜单栏精简与「关于」主窗口：
+
+- 菜单栏移除「权限检查…」「运行自检…」「复制诊断信息」三项，不新增任何菜单项；这三项能力完整并入点击「关于 TimeMachineEjector Encrypted 1.3.3」打开的「关于」主窗口。
+- 「关于」窗口展示应用图标、应用名与版本 `1.3.3 (build 13)`、简短说明，以及当前完全磁盘访问权限状态（已授权 / 未授权 / 未知，随权限变化与语言切换即时刷新）。
+- 「关于」窗口提供「权限检查」「运行自检…」「复制诊断信息」「项目主页」四个按钮；复制成功后显示「已复制到剪贴板」简短反馈；「项目主页」保留原「关于」菜单打开 GitHub 页面的入口。
+- 失败引导中的「运行自检…」、URL scheme `tmejector://status|selfcheck` 与 `--cli` 底层能力保持不变。
+- 新增菜单栏精简与「关于」窗口单元测试 8 项，单元测试增至 185 项。
 
 ### v1.3.2 — 2026-12-29
 
