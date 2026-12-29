@@ -34,8 +34,8 @@ Once access is granted, the window status turns green automatically:
 
 - **Auto unlock & mount encrypted APFS volumes**: when the backup volume is Locked, the app reads its passphrase from the login keychain, passes it to `diskutil apfs unlockVolume` via stdin, verifies the mount point, and then starts the backup.
 - **Auto eject after backup**: once the backup has really finished, the whole physical disk is unmounted (not powered off), ready to be replugged for the next backup. The menu then shows "Ejected (Safe to Remove)".
-- **Manual unlock**: the "Unlock and Mount Backup Volume" menu item only unlocks and mounts — it does not start a backup. Enabled only while the volume is ejected and encrypted-locked.
-- **Clear status at a glance**: backup state and percentage (`Backing Up… 42%`), latest backup time, and encryption status (`DATA: Encrypted · Locked`).
+- **Manual unlock**: the "Unlock and Mount Backup Volume" menu item only unlocks and mounts — it does not start a backup. Enabled only while the volume is ejected and encrypted-locked. Together with "Enter Volume Password…" and "Eject Now" it is a fallback: since v1.3.4 these items are shown on demand and hidden (instead of greyed out) whenever they are not available.
+- **Clear status at a glance**: a single line shows backup state, percentage and the latest backup (e.g. `DATA: Not Connected · Latest backup: Yesterday at 6:52 PM`, `DATA: Backing Up… 42% · Latest backup: Today at 12:57 AM`), plus a separate line for encryption status (`DATA: Encrypted · Locked`).
 - **Full Disk Access check & guided setup**: on launch the app checks whether Full Disk Access is granted. If not, a window explains why it is needed and walks through three steps, with a button that opens the exact System Settings page. Returning from System Settings refreshes the status to "Granted"; **Permissions** in the About window opens the window at any time.
 - **Visible failure reasons**: when unlock/mount/eject fails, the menu shows the concrete reason (e.g. "Keychain passphrase missing", "Blocked by the privacy sandbox", "Another volume on the same disk is in use"), and clicking it opens a guide window with steps and a one-click action.
 - **First-run self-check**: "Run Self-Check…" in the About window verifies each requirement (Full Disk Access, destination, volume UUID, keychain passphrase, unlock, launch at login, automatic backups) and points out what is missing.
@@ -50,12 +50,12 @@ Once access is granted, the window status turns green automatically:
 
 ## Download
 
-Get the latest build from [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) (current version: **v1.3.3**):
+Get the latest build from [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) (current version: **v1.3.4**):
 
 | File | Notes |
 | --- | --- |
-| [`TimeMachineEjector-Encrypted-v1.3.3.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.3/TimeMachineEjector-Encrypted-v1.3.3.dmg) | Recommended. Open it and drag the app into your Applications folder |
-| [`TimeMachineEjector-Encrypted-v1.3.3.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.3/TimeMachineEjector-Encrypted-v1.3.3.zip) | Unzips to `TimeMachineEjector Encrypted.app` |
+| [`TimeMachineEjector-Encrypted-v1.3.4.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.4/TimeMachineEjector-Encrypted-v1.3.4.dmg) | Recommended. Open it and drag the app into your Applications folder |
+| [`TimeMachineEjector-Encrypted-v1.3.4.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.4/TimeMachineEjector-Encrypted-v1.3.4.zip) | Unzips to `TimeMachineEjector Encrypted.app` |
 
 Requirements: macOS 13 or later (developed and tested on macOS 27.3 / Apple Silicon).
 
@@ -84,21 +84,20 @@ The menu bar icon (the Time Machine symbol matching the new app icon, with an ex
 | Keep Mounted After Backup | When ticked, the disk stays mounted after a backup finishes (handy for copying files) |
 | Back Up Now | Unlocks/mounts the volume first if it is ejected, then starts a backup |
 | Enter Time Machine | Opens the system Time Machine browser (timeline + file restore): enters directly when the volume is mounted; when ejected, unlocks/mounts it first and enters once it is mounted |
-| Status line (indented) | e.g. `DATA: Not Connected`, `DATA: Ejected (Safe to Remove)`, `DATA: Backing Up… 42%`, `DATA: Mounted`, `DATA: Eject Failed` |
-| Latest backup | e.g. `Latest backup: Today at 12:57 AM`; the date format follows the UI language |
+| Status line (indented) | Single line with backup state and latest backup (merged into one line since v1.3.4): e.g. `DATA: Not Connected · Latest backup: Yesterday at 6:52 PM`, `DATA: Ejected (Safe to Remove)`, `DATA: Backing Up… 42% · Latest backup: Today at 12:57 AM`, `DATA: Mounted`, `DATA: Eject Failed`; the date format follows the UI language, and the line shows only the state when there is no latest backup |
 | Backup overdue | highlighted when no backup for 7 days (or 2 backup intervals) |
 | Encrypted volume status | e.g. `DATA: Encrypted · Locked` / `DATA: Encrypted · Unlocked` (hidden for unencrypted volumes) |
 | Last failure | shows the most recent failure reason; clicking opens the guide window |
-| Unlock and Mount Backup Volume | Unlocks and mounts only — no backup; enabled only while the volume is ejected and encrypted-locked |
-| Enter Volume Password… | enter the passphrase once and save it to the keychain when it is missing |
-| Eject Now | manually eject the backup disk (only while mounted and not backing up) |
+| Unlock and Mount Backup Volume | Fallback manual unlock: unlocks and mounts only — no backup; enabled only while the volume is ejected and encrypted-locked (hidden instead of greyed out since v1.3.4) |
+| Enter Volume Password… | enter the passphrase once and save it to the keychain when it is missing; shown only while the recorded volume UUID matches the volume in place and the volume is encrypted-locked (shown on demand since v1.3.4) |
+| Eject Now | manually eject the backup disk; shown only while mounted and not backing up (shown on demand since v1.3.4) |
 | Other Backup Volumes ▸ | lists each destination's state and manual unlock when there are several |
 | Launch at Login | Start automatically after logging in |
 | Notifications | toggles backup-finished/failed/overdue notifications |
 | Language ▸ | Follow System / 简体中文 / English |
 | Check for Updates… | manually check GitHub for a newer version |
 | Check for Updates on Launch | tick to check automatically at launch (off by default) |
-| About TimeMachineEjector Encrypted 1.3.3 | Opens the About window: app icon, version, Full Disk Access status, and four buttons — **Permissions**, **Run Self-Check…**, **Copy Diagnostics**, and **Project Home** (since v1.3.3, permissions, self-check and diagnostics live here instead of separate menu items) |
+| About TimeMachineEjector Encrypted 1.3.4 | Opens the About window: app icon, version, Full Disk Access status, and four buttons — **Permissions**, **Run Self-Check…**, **Copy Diagnostics**, and **Project Home** (since v1.3.3, permissions, self-check and diagnostics live here instead of separate menu items) |
 | Quit | Quits the app (⌘Q) |
 
 ### Language switching
@@ -148,13 +147,13 @@ Or run the executable with `--cli` (no menu, no dialogs, no notifications):
 
 ## Build & Test
 
-Requires macOS 13 or later and Xcode. Bundle id `com.blueanima.TimeMachineEjectorEncrypted`, display name `TimeMachineEjector Encrypted`, version `1.3.3`.
+Requires macOS 13 or later and Xcode. Bundle id `com.blueanima.TimeMachineEjectorEncrypted`, display name `TimeMachineEjector Encrypted`, version `1.3.4`.
 
 ```sh
 # Build
 xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
 
-# Run unit tests (185 tests: parsing, bilingual status/text, menu bar icon state, encrypted unlock & keychain value-format compatibility, three-state permission probe, migration, persistence, failure guide, self-check, notifications, update check, URL scheme, CLI, performance cache, Enter Time Machine entry, simplified menu & About window)
+# Run unit tests (217 tests: parsing, bilingual status/text, menu bar icon state, encrypted unlock & keychain value-format compatibility, three-state permission probe, migration, persistence, failure guide, self-check, notifications, update check, URL scheme, CLI, performance cache, Enter Time Machine entry, simplified menu & About window, merged status line & on-demand manual items)
 xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
 ```
 
@@ -181,8 +180,8 @@ Both scripts support `--help`:
 **Unlock fails with `-69464` / `This operation is restricted by Sandbox`?**
 Full Disk Access is missing. Open **Permissions** in the About window, follow the guide, then retry. If it still fails after granting access, quit and relaunch the app.
 
-**No encryption status is shown, or "Unlock and Mount Backup Volume" is greyed out?**
-The encryption status appears only when the backup volume is connected and encrypted APFS. The manual unlock item is enabled only while the volume is ejected and locked. When no volume is connected, the status line shows "Not Connected".
+**No encryption status is shown, or "Unlock and Mount Backup Volume" is missing?**
+The encryption status appears only when the backup volume is connected and encrypted APFS. The manual unlock item appears only while the volume is ejected and locked (since v1.3.4 unavailable items are hidden rather than greyed out). When no volume is connected, the status line shows "Not Connected".
 
 **"Back Up Now" does nothing?**
 It is enabled only while the backup volume is connected and in the Mounted, Ejected (Safe to Remove), or Eject Failed state. If unlocking fails, the backup is aborted; without Full Disk Access the guide window appears, and with no volume connected the status line shows "Not Connected".
@@ -200,6 +199,15 @@ No. It only mounts/unlocks and ejects volumes, and calls `tmutil` to query statu
 - No telemetry and no auto-update component.
 
 ## Changelog
+
+### v1.3.4 — 2026-12-29
+
+Even simpler menu bar: one merged status line, on-demand manual fallbacks:
+
+- The two status lines are merged into one: "volume name: state" and "latest backup" are joined with ` · `, e.g. `DATA: Not Connected · Latest backup: Yesterday at 6:52 PM` (`DATA：未连接 · 最近备份：昨天 18:52` in Chinese). With no latest backup only the state is shown; with no backup destination the line still reads "No Backup Disk".
+- **Unlock and Mount Backup Volume**, **Enter Volume Password…**, and **Eject Now** are now shown on demand: they appear only when they are actually usable and are otherwise hidden instead of being permanently greyed out. The automatic unlock → backup → auto eject flow is unchanged.
+- Visibility and enabled state come from one shared check, so a hidden item is never selectable; when a whole group of items is hidden, the neighbouring separators collapse, so the menu shows neither empty groups nor double separators.
+- Added 32 unit tests for the merged status line, the availability truth tables of the three manual items, and separator handling; total unit tests expanded to 217.
 
 ### v1.3.3 — 2026-12-29
 

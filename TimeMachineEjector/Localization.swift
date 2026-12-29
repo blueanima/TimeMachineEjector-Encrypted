@@ -105,6 +105,18 @@ struct L10n: Equatable {
         isChinese ? "\(name)：\(status)" : "\(name): \(status)"
     }
 
+    /// 菜单状态行内多段文案之间的连接符（中英文一致）：两侧各一个空格。
+    static let statusSummarySeparator = " · "
+
+    /// v1.3.4 菜单状态行：把状态文案与可选的最近备份文案合并成一行。
+    /// 没有最近备份（nil 或空串）时只返回状态文案。
+    func statusSummary(status: String, latestBackup: String?) -> String {
+        guard let latestBackup, !latestBackup.isEmpty else {
+            return status
+        }
+        return status + L10n.statusSummarySeparator + latestBackup
+    }
+
     // MARK: - 菜单
 
     var disableAutoEject: String {

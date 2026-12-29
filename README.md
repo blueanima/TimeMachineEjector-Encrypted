@@ -34,8 +34,8 @@
 
 - **加密 APFS 卷自动解锁挂载**：备份前若备份卷处于锁定（Locked）状态，自动从登录钥匙串读取该卷密码，通过 stdin 交给 `diskutil apfs unlockVolume`，成功后校验挂载点再开始备份。
 - **备份结束自动卸载**：备份真正结束后卸载整个物理盘（不弹出、不断电），方便下次备份重新挂载；卸载完成后菜单显示「已卸载（可安全拔出）」。
-- **手动解锁**：菜单「解锁并挂载备份卷」只解锁挂载、不启动备份；仅在卷已卸载且处于加密锁定状态时可用。
-- **状态一目了然**：菜单内显示备份状态与进度百分比（`正在备份… 42%`）、最近备份时间、加密卷状态（`DATA：已加密 · 已锁定`）。
+- **手动解锁**：菜单「解锁并挂载备份卷」只解锁挂载、不启动备份；仅在卷已卸载且处于加密锁定状态时可用。该入口与「输入卷密码…」「立即卸载」都属于兜底手段，v1.3.4 起按需显示：不可用时直接隐藏，不再常驻灰显占位。
+- **状态一目了然**：菜单内以一行显示备份状态、进度百分比与最近备份（如 `DATA：未连接 · 最近备份：昨天 18:52`、`DATA：正在备份… 42% · 最近备份：今天 00:57`），另以单独一行显示加密卷状态（`DATA：已加密 · 已锁定`）。
 - **权限检查与指引式引导**：启动时检查「完全磁盘访问权限」，未授权时弹出窗口说明原因并提供三步操作指引，可一键打开系统设置的对应页面；授权后切回应用会自动刷新为「已授权」；「关于」窗口中的「权限检查」可随时查看。
 - **失败原因可见**：解锁/挂载/卸载失败时，菜单显示具体原因（如「找不到钥匙串密码」「被系统隐私沙箱拦截」「磁盘上其它卷正在使用」），点击弹出引导窗口给出处理步骤与一键操作。
 - **首次自检**：「关于」窗口中的「运行自检…」逐项检查配置是否就绪，失败项给出明确指引；也用于快速排查「我装了但没自动跑」的问题。
@@ -50,12 +50,12 @@
 
 ## 下载
 
-从 [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) 下载最新版本（当前 **v1.3.3**）：
+从 [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) 下载最新版本（当前 **v1.3.4**）：
 
 | 文件 | 说明 |
 | --- | --- |
-| [`TimeMachineEjector-Encrypted-v1.3.3.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.3/TimeMachineEjector-Encrypted-v1.3.3.dmg) | 推荐。打开后把应用拖入「应用程序」文件夹即可 |
-| [`TimeMachineEjector-Encrypted-v1.3.3.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.3/TimeMachineEjector-Encrypted-v1.3.3.zip) | 解压后得到 `TimeMachineEjector Encrypted.app` |
+| [`TimeMachineEjector-Encrypted-v1.3.4.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.4/TimeMachineEjector-Encrypted-v1.3.4.dmg) | 推荐。打开后把应用拖入「应用程序」文件夹即可 |
+| [`TimeMachineEjector-Encrypted-v1.3.4.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.4/TimeMachineEjector-Encrypted-v1.3.4.zip) | 解压后得到 `TimeMachineEjector Encrypted.app` |
 
 系统要求：macOS 13 及以上（在 macOS 27.3 / Apple Silicon 上开发与实测）。
 
@@ -84,21 +84,20 @@
 | 备份后保持挂载 | 勾选后备份完成不自动卸载，便于临时拷贝文件 |
 | 立即备份 | 备份卷已卸载时先解锁/挂载再启动备份 |
 | 进入时间机器 | 打开系统 Time Machine 浏览界面（时间轴 + 恢复文件）：已挂载时直接进入；未挂载时先解锁/挂载，成功后再进入 |
-| 状态行（缩进） | 如 `DATA：未连接`、`DATA：已卸载（可安全拔出）`、`DATA：正在备份… 42%`、`DATA：已挂载`、`DATA：卸载失败` |
-| 最近备份 | 如 `最近备份：今天 00:57`，日期格式跟随界面语言 |
+| 状态行（缩进） | 单行显示备份状态与最近备份（v1.3.4 起两行合并为一行）：如 `DATA：未连接 · 最近备份：昨天 18:52`、`DATA：已卸载（可安全拔出）`、`DATA：正在备份… 42% · 最近备份：今天 00:57`、`DATA：已挂载`、`DATA：卸载失败`；日期格式跟随界面语言，没有最近备份时只显示状态 |
 | 备份超期提醒 | 超过 7 天（或 2 个备份间隔）未备份时高亮提示 |
 | 加密卷状态 | 如 `DATA：已加密 · 已锁定` / `DATA：已加密 · 已解锁`（非加密卷不显示） |
 | 上次失败 | 显示最近一次失败原因，点击弹出引导窗口 |
-| 解锁并挂载备份卷 | 仅解锁挂载，不启动备份；仅在卷已卸载且为加密锁定状态时可用 |
-| 输入卷密码… | 钥匙串缺密码时手动输入一次并保存到钥匙串 |
-| 立即卸载 | 手动卸载备份盘（仅在已挂载且非备份中时可用） |
+| 解锁并挂载备份卷 | 兜底手动解锁：仅解锁挂载，不启动备份；仅在卷已卸载且为加密锁定状态时可用（v1.3.4 起不可用时隐藏，不占菜单位置） |
+| 输入卷密码… | 钥匙串缺密码时手动输入一次并保存到钥匙串；仅当备份卷在位且与记录的卷 UUID 一致、处于加密锁定状态时显示（v1.3.4 起按需显示） |
+| 立即卸载 | 手动卸载备份盘；仅在已挂载且非备份中时显示（v1.3.4 起按需显示） |
 | 其他备份卷 ▸ | 多个目的地时列出各卷状态与手动解锁 |
 | 登录时启动 | 开机登录后自动运行 |
 | 系统通知 | 开关备份完成/失败/超期通知 |
 | 语言 ▸ | 跟随系统 / 简体中文 / English |
 | 检查更新… | 手动检查 GitHub 是否有新版本 |
 | 启动时检查更新 | 勾选后启动时自动检查（默认关闭） |
-| 关于 TimeMachineEjector Encrypted 1.3.3 | 打开「关于」主窗口：查看应用图标/版本与完全磁盘访问权限状态，内含「权限检查」「运行自检…」「复制诊断信息」「项目主页」四个按钮（v1.3.3 起权限检查、自检与诊断信息已并入此窗口，不再单独占用菜单栏） |
+| 关于 TimeMachineEjector Encrypted 1.3.4 | 打开「关于」主窗口：查看应用图标/版本与完全磁盘访问权限状态，内含「权限检查」「运行自检…」「复制诊断信息」「项目主页」四个按钮（v1.3.3 起权限检查、自检与诊断信息已并入此窗口，不再单独占用菜单栏） |
 | 退出 | 退出应用（⌘Q） |
 
 ### 语言切换
@@ -148,13 +147,13 @@ open "tmejector://selfcheck"   # 运行自检
 
 ## 构建与测试
 
-需要 macOS 13 及以上、Xcode。bundle id 为 `com.blueanima.TimeMachineEjectorEncrypted`，显示名为 `TimeMachineEjector Encrypted`，版本 `1.3.3`。
+需要 macOS 13 及以上、Xcode。bundle id 为 `com.blueanima.TimeMachineEjectorEncrypted`，显示名为 `TimeMachineEjector Encrypted`，版本 `1.3.4`。
 
 ```sh
 # 构建
 xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
 
-# 运行单元测试（185 项：解析、状态与文案双语、菜单栏图标状态、加密卷解锁与钥匙串值格式兼容、权限三态、迁移与持久化、失败引导、自检、通知、更新检查、URL scheme、CLI、性能缓存、进入时间机器入口、菜单栏精简与关于窗口）
+# 运行单元测试（217 项：解析、状态与文案双语、菜单栏图标状态、加密卷解锁与钥匙串值格式兼容、权限三态、迁移与持久化、失败引导、自检、通知、更新检查、URL scheme、CLI、性能缓存、进入时间机器入口、菜单栏精简与关于窗口、状态行合并与手动项按需显示）
 xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
 ```
 
@@ -180,8 +179,8 @@ xcrun xctest "build/Build/Products/Debug/TimeMachineEjector Encrypted.app/Conten
 **解锁失败，错误 `-69464` / `This operation is restricted by Sandbox`？**
 缺少「完全磁盘访问权限」。通过「关于」窗口中的「权限检查」按引导授权后重试；授权后仍失败时退出并重新启动应用。
 
-**菜单里没有显示加密状态，或「解锁并挂载备份卷」是灰色的？**
-加密卷状态只在备份卷已连接且为加密 APFS 卷时显示；手动解锁项只在卷已卸载且处于锁定状态时可用。卷未连接时状态行显示「未连接」。
+**菜单里没有显示加密状态，或「解锁并挂载备份卷」不见了？**
+加密卷状态只在备份卷已连接且为加密 APFS 卷时显示；手动解锁项只在卷已卸载且处于锁定状态时才出现（v1.3.4 起不可用时隐藏而不是灰显）。卷未连接时状态行显示「未连接」。
 
 **点击「立即备份」后没有反应？**
 「立即备份」仅在备份卷已连接且处于「已挂载」「已卸载（可安全拔出）」或「卸载失败」状态时可用。若解锁失败，本次备份会中止；未授权时会弹出权限引导窗口，卷未连接时状态行显示「未连接」。
@@ -199,6 +198,15 @@ xcrun xctest "build/Build/Products/Debug/TimeMachineEjector Encrypted.app/Conten
 - 应用不收集遥测，也不含自动更新组件。
 
 ## 更新日志
+
+### v1.3.4 — 2026-12-29
+
+菜单栏再精简：状态合并为一行，手动兜底项按需显示：
+
+- 状态行由两行合并为一行：「卷名：状态」与「最近备份」用 ` · ` 连接，如 `DATA：未连接 · 最近备份：昨天 18:52`（英文 `DATA: Not Connected · Latest backup: Yesterday 6:52 PM`）；没有最近备份时只显示状态，无备份目的地时仍显示「无备份磁盘」。
+- 「解锁并挂载备份卷」「输入卷密码…」「立即卸载」三项手动兜底项改为按需显示：条件满足才出现在菜单里，不满足则隐藏、不再常驻灰显占位；自动解锁 → 备份 → 自动卸载的主流程不变。
+- 显隐与可用性取自同一套判定，隐藏的条目必然不可用；整组条目都被隐藏时，相邻分隔线自动合并，菜单不会出现空组或连续分隔线。
+- 新增状态行合并、三项手动项显隐真值表与分隔符处理单元测试 32 项，单元测试增至 217 项。
 
 ### v1.3.3 — 2026-12-29
 

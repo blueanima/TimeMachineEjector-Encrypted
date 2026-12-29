@@ -48,7 +48,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let backUpNowItem = NSMenuItem()
     private let enterTimeMachineItem = NSMenuItem()
     private let diskItem = NSMenuItem()
-    private let latestBackupItem = NSMenuItem()
     private let staleBackupItem = NSMenuItem()
     private let encryptionStatusItem = NSMenuItem()
     private let failureItem = NSMenuItem()
@@ -64,6 +63,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let aboutItem = NSMenuItem()
     private let quitItem = NSMenuItem()
     private var languageItems: [NSMenuItem] = []
+    /// 菜单项索引（`setupMenu()` 填充），用于按隐藏状态静默处理分隔符。
+    private var menuItemsByKind: [MainMenuModel.ItemKind: NSMenuItem] = [:]
+    /// `MainMenuModel.entries` 中的分隔符，按出现顺序；索引与 `separatorVisibility(hidden:)` 一一对应。
+    private var separatorItems: [NSMenuItem] = []
 
     private var destination: TimeMachine.Destination?
     private var allDestinations: [TimeMachine.Destination] = []
@@ -259,15 +262,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // 状态说明缩进排在「立即备份」下方，便于和禁用状态区分
         diskItem.indentationLevel = 2
-        latestBackupItem.indentationLevel = 2
         staleBackupItem.indentationLevel = 2
         encryptionStatusItem.indentationLevel = 2
         failureItem.indentationLevel = 2
-        latestBackupItem.isHidden = true
         staleBackupItem.isHidden = true
         encryptionStatusItem.isHidden = true
         failureItem.isHidden = true
         otherDestinationsItem.isHidden = true
+        // v1.3.4：三项手动兜底项按需显示，初始隐藏，由 applyStatusTitles() 按可用性打开
+        unlockItem.isHidden = true
+        enterPassphraseItem.isHidden = true
+        ejectNowItem.isHidden = true
 
         disableAutoEjectItem.action = #selector(AppDelegate.toggleDisable(_:))
         keepMountedItem.action = #selector(AppDelegate.toggleKeepMounted(_:))
@@ -312,7 +317,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .backUpNow: backUpNowItem,
             .enterTimeMachine: enterTimeMachineItem,
             .diskStatus: diskItem,
-            .latestBackup: latestBackupItem,
             .staleBackup: staleBackupItem,
             .encryptionStatus: encryptionStatusItem,
             .failure: failureItem,
@@ -328,16 +332,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .about: aboutItem,
             .quit: quitItem,
         ]
+        var separators: [NSMenuItem] = []
         for entry in MainMenuModel.entries {
             switch entry {
             case .separator:
-                menu.addItem(.separator())
+                let separator = NSMenuItem.separator()
+                separators.append(separator)
+                menu.addItem(separator)
             case .item(let kind):
                 if let item = itemByKind[kind] {
                     menu.addItem(item)
                 }
             }
         }
+        menuItemsByKind = itemByKind
+        separatorItems = separators
         statusItem.menu = menu
 
         applyLocalization()
@@ -378,15 +387,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         aboutController?.refreshLocalization()
     }
 
-    /// 按当前语言刷新动态状态文案：磁盘状态、最近备份、加密卷状态、失败项与状态栏图标。
+    /// 按当前语言刷新动态状态文案：磁盘状态（含最近备份合并行）、加密卷状态、失败项、
+    /// 三项手动兜底项的显隐与状态栏图标。
     private func applyStatusTitles() {
         let l10n = L10n.current
         let language = l10n.language
-        diskItem.title = diskStatus.title(destinationName: destination?.name, language: language)
         let schedule = currentSchedule ?? destination.map { TimeMachine.schedule(for: $0.id) }
         let latestBackupDate = schedule?.lastBackupDate
-        latestBackupItem.title = latestBackupDate.map { BackupDiskStatus.latestBackupTitle($0, language: language) } ?? ""
-        latestBackupItem.isHidden = latestBackupDate == nil
+        // v1.3.4：状态与最近备份合并为一行
+        let latestBackupTitle = latestBackupDate.map { BackupDiskStatus.latestBackupTitle($0, language: language) }
+        diskItem.title = diskStatus.statusSummaryTitle(
+            destinationName: destination?.name,
+            latestBackup: latestBackupTitle,
+            language: language
+        )
         staleDays = BackupFreshness.staleDays(
             lastBackup: latestBackupDate,
             interval: schedule?.interval ?? TimeMachine.Schedule.defaultInterval,
@@ -399,7 +413,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         encryptionStatusItem.isHidden = encryptionTitle == nil
         failureItem.title = lastFailure.map { l10n.failureMenuTitle(code: $0.code, detail: $0.detail) } ?? ""
         failureItem.isHidden = lastFailure == nil
+        // v1.3.4：三项手动兜底项按需显示（可用才出现，不可用则隐藏，不占菜单位置）
+        let availability = manualActionAvailability
+        unlockItem.isHidden = !availability.isAvailable(.unlock)
+        enterPassphraseItem.isHidden = !availability.isAvailable(.enterPassphrase)
+        ejectNowItem.isHidden = !availability.isAvailable(.ejectNow)
+        applySeparatorVisibility()
         applyStatusIcon(language: language)
+    }
+
+    /// 三项手动兜底项的显示 / 可用性（单一事实来源：`applyStatusTitles()` 的 `isHidden`
+    /// 与 `validateMenuItem(_:)` 都取自 `MainMenuModel.manualActionAvailability`）。
+    private var manualActionAvailability: MainMenuModel.ManualActionAvailability {
+        MainMenuModel.manualActionAvailability(
+            diskStatus: diskStatus,
+            destination: destination,
+            volumeUUID: destination.flatMap { Settings.volumeUUIDs[$0.id] },
+            volume: currentVolume
+        )
+    }
+
+    /// 按 `MainMenuModel.separatorVisibility(hidden:)` 静默处理分隔符：
+    /// 相邻条目全部隐藏的分隔符一并隐藏，避免菜单出现空组或连续分隔线。
+    private func applySeparatorVisibility() {
+        let hidden = Set(menuItemsByKind.compactMap { kind, item in item.isHidden ? kind : nil })
+        let visibility = MainMenuModel.separatorVisibility(hidden: hidden)
+        for (index, separator) in separatorItems.enumerated() where index < visibility.count {
+            separator.isHidden = !visibility[index]
+        }
     }
 
     /// 菜单栏图标：备份中显示进度文字与 Time Machine 徽章；异常时显示感叹号徽章。
@@ -473,6 +514,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             otherDestinationsItem.isHidden = true
             lastOtherQueryKey = nil
+            applySeparatorVisibility()
             return
         }
 
@@ -507,6 +549,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         otherDestinationsItem.isHidden = false
+        applySeparatorVisibility()
         let rows = OtherDestinationMenuModel.build(
             snapshots: snapshots,
             volumeUUIDs: volumeUUIDs,
@@ -1586,35 +1629,13 @@ extension AppDelegate: NSMenuItemValidation {
             // 无备份目的地、未连接、或缺少卷 UUID 时禁用。判定集中在 EnterTimeMachine.plan，
             // 与点击后的行为保持同一套语义。
             return EnterTimeMachine.isEnabled(enterTimeMachineContext)
+        // 三项手动兜底项：显隐与可用性同一判定（隐藏的条目必然不可用）
         case #selector(AppDelegate.unlockVolume(_:)):
-            guard diskStatus == .ejected,
-                  let destination,
-                  let uuid = Settings.volumeUUIDs[destination.id],
-                  !uuid.isEmpty,
-                  uuid == currentVolume?.volumeUUID,
-                  currentVolume?.isEncryptedLocked == true
-            else {
-                return false
-            }
-            return true
+            return manualActionAvailability.isAvailable(.unlock)
         case #selector(AppDelegate.showPassphraseWindow(_:)):
-            guard let destination,
-                  let uuid = Settings.volumeUUIDs[destination.id],
-                  !uuid.isEmpty,
-                  currentVolume?.volumeUUID == uuid,
-                  currentVolume?.isEncryptedLocked == true
-            else {
-                return false
-            }
-            return true
+            return manualActionAvailability.isAvailable(.enterPassphrase)
         case #selector(AppDelegate.ejectNow(_:)):
-            guard currentVolume?.isMounted == true,
-                  !diskStatus.isBackupInProgress,
-                  diskStatus != .startingBackup
-            else {
-                return false
-            }
-            return true
+            return manualActionAvailability.isAvailable(.ejectNow)
         case #selector(AppDelegate.unlockOtherDestination(_:)):
             guard let destinationID = menuItem.representedObject as? String,
                   let snapshot = otherSnapshots.first(where: { $0.destination.id == destinationID }),

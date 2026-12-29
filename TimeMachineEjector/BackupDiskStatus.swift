@@ -81,6 +81,24 @@ enum BackupDiskStatus: Equatable {
         return l10n.statusLine(name: destinationName, status: description(l10n))
     }
 
+    /// v1.3.4 菜单状态行：把「卷名：状态」与「最近备份」合并成一行，
+    /// 例如 `DATA：未连接 · 最近备份：昨天 18:52`（英文用半角冒号，其余同）。
+    /// `latestBackup` 为 nil 或空串时只返回状态文案；没有备份目的地时仍返回「无备份磁盘」。
+    func statusSummaryTitle(
+        destinationName: String?,
+        latestBackup: String?,
+        language: ResolvedLanguage = L10n.currentLanguage
+    ) -> String {
+        let l10n = L10n(language: language)
+        guard let destinationName, self != .noDestination else {
+            return l10n.noBackupDisk
+        }
+        return l10n.statusSummary(
+            status: l10n.statusLine(name: destinationName, status: description(l10n)),
+            latestBackup: latestBackup
+        )
+    }
+
     /// 当前语言下的状态文案（不含卷名），用于状态栏图标的无障碍描述。
     func statusText(language: ResolvedLanguage = L10n.currentLanguage) -> String {
         description(L10n(language: language))
