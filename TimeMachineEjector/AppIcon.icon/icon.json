@@ -1,25 +1,26 @@
 {
   "fill" : {
-    "solid" : "srgb:0.00000,0.74118,0.67451,1.00000"
+    "automatic-gradient" : "srgb:0.45000,0.76000,1.00000,1.00000"
   },
   "groups" : [
     {
       "layers" : [
         {
           "glass" : true,
-          "image-name" : "drive.png",
-          "name" : "drive"
+          "image-name" : "timemachine.png",
+          "name" : "Time Machine"
         }
       ],
       "lighting" : "individual",
       "shadow" : {
         "kind" : "neutral",
-        "opacity" : 0.5
+        "opacity" : 0.55
       },
       "specular" : true,
+      "specular-highlight-placement" : "inside",
       "translucency" : {
-        "enabled" : false,
-        "value" : 0
+        "enabled" : true,
+        "value" : 0.12
       }
     }
   ],
