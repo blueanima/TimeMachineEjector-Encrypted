@@ -50,12 +50,12 @@
 
 ## 下载
 
-从 [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) 下载最新版本（当前 **v1.3.1**）：
+从 [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) 下载最新版本（当前 **v1.3.2**）：
 
 | 文件 | 说明 |
 | --- | --- |
-| [`TimeMachineEjector-Encrypted-v1.3.1.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.1/TimeMachineEjector-Encrypted-v1.3.1.dmg) | 推荐。打开后把应用拖入「应用程序」文件夹即可 |
-| [`TimeMachineEjector-Encrypted-v1.3.1.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.1/TimeMachineEjector-Encrypted-v1.3.1.zip) | 解压后得到 `TimeMachineEjector Encrypted.app` |
+| [`TimeMachineEjector-Encrypted-v1.3.2.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.2/TimeMachineEjector-Encrypted-v1.3.2.dmg) | 推荐。打开后把应用拖入「应用程序」文件夹即可 |
+| [`TimeMachineEjector-Encrypted-v1.3.2.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.2/TimeMachineEjector-Encrypted-v1.3.2.zip) | 解压后得到 `TimeMachineEjector Encrypted.app` |
 
 系统要求：macOS 13 及以上（在 macOS 27.3 / Apple Silicon 上开发与实测）。
 
@@ -76,7 +76,7 @@
 
 ## 使用
 
-菜单栏图标（外置磁盘符号；备份进行中带 Time Machine 徽章）包含：
+菜单栏图标（与新应用图标同款的时间机器符号；异常时显示感叹号徽章）包含：
 
 | 菜单项 | 说明 |
 | --- | --- |
@@ -101,7 +101,7 @@
 | 语言 ▸ | 跟随系统 / 简体中文 / English |
 | 检查更新… | 手动检查 GitHub 是否有新版本 |
 | 启动时检查更新 | 勾选后启动时自动检查（默认关闭） |
-| 关于 TimeMachineEjector Encrypted 1.3.1 | 打开项目 GitHub 页面 |
+| 关于 TimeMachineEjector Encrypted 1.3.2 | 打开项目 GitHub 页面 |
 | 退出 | 退出应用（⌘Q） |
 
 ### 语言切换
@@ -151,13 +151,13 @@ open "tmejector://selfcheck"   # 运行自检
 
 ## 构建与测试
 
-需要 macOS 13 及以上、Xcode。bundle id 为 `com.blueanima.TimeMachineEjectorEncrypted`，显示名为 `TimeMachineEjector Encrypted`，版本 `1.3.1`。
+需要 macOS 13 及以上、Xcode。bundle id 为 `com.blueanima.TimeMachineEjectorEncrypted`，显示名为 `TimeMachineEjector Encrypted`，版本 `1.3.2`。
 
 ```sh
 # 构建
 xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
 
-# 运行单元测试（168 项：解析、状态与文案双语、加密卷解锁与钥匙串值格式兼容、权限三态、迁移与持久化、失败引导、自检、通知、更新检查、URL scheme、CLI、性能缓存、进入时间机器入口）
+# 运行单元测试（177 项：解析、状态与文案双语、菜单栏图标状态、加密卷解锁与钥匙串值格式兼容、权限三态、迁移与持久化、失败引导、自检、通知、更新检查、URL scheme、CLI、性能缓存、进入时间机器入口）
 xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
 ```
 
@@ -202,6 +202,15 @@ xcrun xctest "build/Build/Products/Debug/TimeMachineEjector Encrypted.app/Conten
 - 应用不收集遥测，也不含自动更新组件。
 
 ## 更新日志
+
+### v1.3.2 — 2026-12-29
+
+图标统一：
+
+- 菜单栏图标与应用图标统一为时间机器符号（Apple SF Symbol `externaldrive.fill.badge.timemachine`：外置备份盘 + 时钟回环箭头）：正常态与备份中显示同一图标，备份中继续在图标旁显示进度（`…` / `42%`）。
+- 异常态（最近一次操作失败、备份超期或卸载失败）仍显示感叹号徽章（`externaldrive.fill.badge.exclamationmark`）。
+- 继续使用系统模板图，随 macOS 浅色/深色外观自动反色，不引入彩色位图。
+- 新增菜单栏图标状态单元测试 9 项，单元测试增至 177 项。
 
 ### v1.3.1 — 2026-12-29
 

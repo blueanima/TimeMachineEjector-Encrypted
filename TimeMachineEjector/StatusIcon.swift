@@ -8,6 +8,11 @@
 import Foundation
 
 struct StatusIconState: Equatable {
+    /// 正常态与备份中使用的 SF Symbol，与应用图标保持同一时间机器主题。
+    static let normalSymbolName = "externaldrive.fill.badge.timemachine"
+    /// 失败、超期或卸载失败时的警示徽章。
+    static let attentionSymbolName = "externaldrive.fill.badge.exclamationmark"
+
     let symbolName: String
     /// 菜单栏图标旁文字；为空时仅显示图标。
     let title: String
@@ -42,7 +47,7 @@ struct StatusIconState: Equatable {
                 title = ""
             }
             return StatusIconState(
-                symbolName: "externaldrive.fill.badge.timemachine",
+                symbolName: normalSymbolName,
                 title: title,
                 accessibilityDescription: accessibility
             )
@@ -50,7 +55,7 @@ struct StatusIconState: Equatable {
 
         let needsAttention = hasFailure || isStale || diskStatus == .ejectFailed
         return StatusIconState(
-            symbolName: needsAttention ? "externaldrive.fill.badge.exclamationmark" : "externaldrive.fill",
+            symbolName: needsAttention ? attentionSymbolName : normalSymbolName,
             title: "",
             accessibilityDescription: accessibility
         )

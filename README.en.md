@@ -50,12 +50,12 @@ Once access is granted, the window status turns green automatically:
 
 ## Download
 
-Get the latest build from [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) (current version: **v1.3.1**):
+Get the latest build from [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) (current version: **v1.3.2**):
 
 | File | Notes |
 | --- | --- |
-| [`TimeMachineEjector-Encrypted-v1.3.1.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.1/TimeMachineEjector-Encrypted-v1.3.1.dmg) | Recommended. Open it and drag the app into your Applications folder |
-| [`TimeMachineEjector-Encrypted-v1.3.1.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.1/TimeMachineEjector-Encrypted-v1.3.1.zip) | Unzips to `TimeMachineEjector Encrypted.app` |
+| [`TimeMachineEjector-Encrypted-v1.3.2.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.2/TimeMachineEjector-Encrypted-v1.3.2.dmg) | Recommended. Open it and drag the app into your Applications folder |
+| [`TimeMachineEjector-Encrypted-v1.3.2.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.2/TimeMachineEjector-Encrypted-v1.3.2.zip) | Unzips to `TimeMachineEjector Encrypted.app` |
 
 Requirements: macOS 13 or later (developed and tested on macOS 27.3 / Apple Silicon).
 
@@ -76,7 +76,7 @@ Requirements: macOS 13 or later (developed and tested on macOS 27.3 / Apple Sili
 
 ## Usage
 
-The menu bar icon (an external-drive symbol with a Time Machine badge while a backup is running) contains:
+The menu bar icon (the Time Machine symbol matching the new app icon, with an exclamation badge on errors) contains:
 
 | Menu item | Description |
 | --- | --- |
@@ -101,7 +101,7 @@ The menu bar icon (an external-drive symbol with a Time Machine badge while a ba
 | Language ▸ | Follow System / 简体中文 / English |
 | Check for Updates… | manually check GitHub for a newer version |
 | Check for Updates on Launch | tick to check automatically at launch (off by default) |
-| About TimeMachineEjector Encrypted 1.3.1 | Opens the project's GitHub page |
+| About TimeMachineEjector Encrypted 1.3.2 | Opens the project's GitHub page |
 | Quit | Quits the app (⌘Q) |
 
 ### Language switching
@@ -151,13 +151,13 @@ Or run the executable with `--cli` (no menu, no dialogs, no notifications):
 
 ## Build & Test
 
-Requires macOS 13 or later and Xcode. Bundle id `com.blueanima.TimeMachineEjectorEncrypted`, display name `TimeMachineEjector Encrypted`, version `1.3.1`.
+Requires macOS 13 or later and Xcode. Bundle id `com.blueanima.TimeMachineEjectorEncrypted`, display name `TimeMachineEjector Encrypted`, version `1.3.2`.
 
 ```sh
 # Build
 xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
 
-# Run unit tests (168 tests: parsing, bilingual status/text, encrypted unlock & keychain value-format compatibility, three-state permission probe, migration, persistence, failure guide, self-check, notifications, update check, URL scheme, CLI, performance cache, Enter Time Machine entry)
+# Run unit tests (177 tests: parsing, bilingual status/text, menu bar icon state, encrypted unlock & keychain value-format compatibility, three-state permission probe, migration, persistence, failure guide, self-check, notifications, update check, URL scheme, CLI, performance cache, Enter Time Machine entry)
 xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
 ```
 
@@ -203,6 +203,15 @@ No. It only mounts/unlocks and ejects volumes, and calls `tmutil` to query statu
 - No telemetry and no auto-update component.
 
 ## Changelog
+
+### v1.3.2 — 2026-12-29
+
+Icon unification:
+
+- The menu bar icon now matches the app icon's Time Machine symbol (Apple SF Symbol `externaldrive.fill.badge.timemachine`: external backup drive with a clock loop arrow): the same symbol in both normal and backup states, with progress (`…` / `42%`) still shown next to the icon during backup.
+- Error states (last operation failed, backup overdue, or eject failed) still show the exclamation badge (`externaldrive.fill.badge.exclamationmark`).
+- Still rendered as a system template image that inverts automatically with macOS Light/Dark appearance; no color bitmap added.
+- Added 9 menu bar icon state unit tests; total unit tests expanded to 177.
 
 ### v1.3.1 — 2026-12-29
 
