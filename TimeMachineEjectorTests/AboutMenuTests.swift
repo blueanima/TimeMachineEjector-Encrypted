@@ -12,8 +12,8 @@ import XCTest
 
 final class AboutMenuTests: XCTestCase {
     private let appName = "TimeMachineEjector Encrypted"
-    private let version = "1.3.5"
-    private let build = "15"
+    private let version = "1.3.6"
+    private let build = "16"
 
     private func panel(language: ResolvedLanguage, status: FullDiskAccessStatus = .granted) -> AboutPanelModel.Panel {
         AboutPanelModel.make(

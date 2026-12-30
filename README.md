@@ -34,6 +34,7 @@
 
 - **加密 APFS 卷自动解锁挂载**：备份前若备份卷处于锁定（Locked）状态，自动从登录钥匙串读取该卷密码，通过 stdin 交给 `diskutil apfs unlockVolume`，成功后校验挂载点再开始备份。
 - **备份结束自动卸载**：备份真正结束后卸载整个物理盘（不弹出、不断电），方便下次备份重新挂载；卸载完成后菜单显示「已卸载（可安全拔出）」。以 `backupd` 的新备份通知为第一时间通道，并叠加 `tmutil status`「运行→结束」边沿兜底：即使系统未发出通知也会自动卸载，两条路径共用同一幂等完成处理，且仅在真正的备份结束边沿触发，不会误卸载手动挂载的卷。
+- **挂载即查到点并强制备份**（v1.3.6）：检测到备份盘挂载后立刻检查系统自动备份是否已到点，到点即执行 `tmutil startbackup` 强制发起备份，不再等待 macOS 自行调度；已挂载状态下到点也会主动发起，并沿用「距离上次备份/上次尝试满一个自动备份间隔」的节奏，同一天内反复插拔不会重复备份。
 - **手动解锁**：菜单「解锁并挂载备份卷」只解锁挂载、不启动备份；仅在卷已卸载且处于加密锁定状态时可用。该入口与「输入卷密码…」「立即卸载」都属于兜底手段，v1.3.4 起按需显示：不可用时直接隐藏，不再常驻灰显占位。
 - **状态一目了然**：菜单内以一行显示备份状态、进度百分比与最近备份（如 `DATA：未连接 · 最近备份：昨天 18:52`、`DATA：正在备份… 42% · 最近备份：今天 00:57`），另以单独一行显示加密卷状态（`DATA：已加密 · 已锁定`）。
 - **权限检查与指引式引导**：启动时检查「完全磁盘访问权限」，未授权时弹出窗口说明原因并提供三步操作指引，可一键打开系统设置的对应页面；授权后切回应用会自动刷新为「已授权」；「关于」窗口中的「权限检查」可随时查看。
@@ -50,12 +51,12 @@
 
 ## 下载
 
-从 [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) 下载最新版本（当前 **v1.3.5**）：
+从 [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) 下载最新版本（当前 **v1.3.6**）：
 
 | 文件 | 说明 |
 | --- | --- |
-| [`TimeMachineEjector-Encrypted-v1.3.5.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.5/TimeMachineEjector-Encrypted-v1.3.5.dmg) | 推荐。打开后把应用拖入「应用程序」文件夹即可 |
-| [`TimeMachineEjector-Encrypted-v1.3.5.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.5/TimeMachineEjector-Encrypted-v1.3.5.zip) | 解压后得到 `TimeMachineEjector Encrypted.app` |
+| [`TimeMachineEjector-Encrypted-v1.3.6.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.6/TimeMachineEjector-Encrypted-v1.3.6.dmg) | 推荐。打开后把应用拖入「应用程序」文件夹即可 |
+| [`TimeMachineEjector-Encrypted-v1.3.6.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.6/TimeMachineEjector-Encrypted-v1.3.6.zip) | 解压后得到 `TimeMachineEjector Encrypted.app` |
 
 系统要求：macOS 13 及以上（在 macOS 27.3 / Apple Silicon 上开发与实测）。
 
@@ -97,7 +98,7 @@
 | 语言 ▸ | 跟随系统 / 简体中文 / English |
 | 检查更新… | 手动检查 GitHub 是否有新版本 |
 | 启动时检查更新 | 勾选后启动时自动检查（默认关闭） |
-| 关于 TimeMachineEjector Encrypted 1.3.5 | 打开「关于」主窗口：查看应用图标/版本与完全磁盘访问权限状态，内含「权限检查」「运行自检…」「复制诊断信息」「项目主页」四个按钮（v1.3.3 起权限检查、自检与诊断信息已并入此窗口，不再单独占用菜单栏） |
+| 关于 TimeMachineEjector Encrypted 1.3.6 | 打开「关于」主窗口：查看应用图标/版本与完全磁盘访问权限状态，内含「权限检查」「运行自检…」「复制诊断信息」「项目主页」四个按钮（v1.3.3 起权限检查、自检与诊断信息已并入此窗口，不再单独占用菜单栏） |
 | 退出 | 退出应用（⌘Q） |
 
 ### 语言切换
@@ -147,13 +148,13 @@ open "tmejector://selfcheck"   # 运行自检
 
 ## 构建与测试
 
-需要 macOS 13 及以上、Xcode。bundle id 为 `com.blueanima.TimeMachineEjectorEncrypted`，显示名为 `TimeMachineEjector Encrypted`，版本 `1.3.5`（build 15）。
+需要 macOS 13 及以上、Xcode。bundle id 为 `com.blueanima.TimeMachineEjectorEncrypted`，显示名为 `TimeMachineEjector Encrypted`，版本 `1.3.6`（build 16）。
 
 ```sh
 # 构建
 xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
 
-# 运行单元测试（234 项：解析、状态与文案双语、菜单栏图标状态、加密卷解锁与钥匙串值格式兼容、权限三态、迁移与持久化、失败引导、自检、通知、更新检查、URL scheme、CLI、性能缓存、进入时间机器入口、菜单栏精简与关于窗口、状态行合并与手动项按需显示、备份结束边沿兜底卸载）
+# 运行单元测试（256 项：解析、状态与文案双语、菜单栏图标状态、加密卷解锁与钥匙串值格式兼容、权限三态、迁移与持久化、失败引导、自检、通知、更新检查、URL scheme、CLI、性能缓存、进入时间机器入口、菜单栏精简与关于窗口、状态行合并与手动项按需显示、备份结束边沿兜底卸载、挂载即查到点并强制备份）
 xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
 ```
 
@@ -188,6 +189,9 @@ xcrun xctest "build/Build/Products/Debug/TimeMachineEjector Encrypted.app/Conten
 **备份已结束，但备份盘还挂着没有自动卸载？**
 v1.3.5 起除 `backupd` 的新备份通知外，还会在 `tmutil status` 从 Running=1 变为 Running=0 时触发一次边沿兜底卸载；两条路径共用同一幂等完成处理，不会重复卸载。若仍保持挂载，请确认未勾选「备份后保持挂载」「禁用自动卸载」，且卷未被其他进程占用（可查看「复制诊断信息」与系统日志）。
 
+**盘挂载后没有立刻开始备份？**
+v1.3.6 起挂载瞬间即检查是否到达系统自动备份间隔（如每天一次）；只有到点且已开启「自动备份」才会立刻强制发起 `tmutil startbackup`，未到点或关闭自动备份时不会启动。已挂载状态下到点也会主动发起；发起后若 60 秒内备份仍未启动，会重新卸载并记录「备份未开始」。
+
 **为什么需要先在 Finder 里「记住密码」？**
 应用不保存密码，也不弹密码输入框；它只读取登录钥匙串中由 Finder 写入的那条密码记录（若确实没有，可通过「输入卷密码…」补录）。首次访问该条目时 macOS 会弹权限请求，请选择「始终允许」授权给本应用，而不是 `/usr/bin/security`。
 
@@ -201,6 +205,17 @@ v1.3.5 起除 `backupd` 的新备份通知外，还会在 `tmutil status` 从 Ru
 - 应用不收集遥测，也不含自动更新组件。
 
 ## 更新日志
+
+### v1.3.6 — 2026-12-30
+
+盘挂载即检查是否到备份时间，到点立刻主动发起强制备份：
+
+- 背景：现场排查发现备份盘挂载后 macOS 可能延迟约 28 分钟才自行启动备份（如 19:05 挂载、19:33:42 才启动）。本版改为「挂载即查到点并强制备份」。
+- 在 `refresh()` 中检测外部挂载边沿，一旦从「未挂载」变为「已挂载」便立即执行到点检查，不再等待 5 分钟定时轮询；本应用自身挂载/卸载流程通过深度标记排除，避免假边沿与重复触发。
+- 定时/挂载检查允许 `.connected`（已挂载）与 `.ejected`/`.ejectFailed`（需挂载），已挂载状态下到点也主动发起；统一改用不带 `--auto` 的 `tmutil startbackup` 强制启动，避免 backupd 因电源等条件静默不启动（仍以系统「自动备份」开关和到点节奏为前提）。
+- 沿用 `max(lastBackupDate, lastAttempt) + interval` 限流与 60 秒兜底重新卸载，尊重每日一次节奏，不因一天内多次插拔而重复备份；v1.3.5 的完成处理与边沿兜底卸载语义不变。
+- 修复 v1.3.5 边沿兜底卸载接线：`handleBackupFinished` 显式接收 `refresh()` 覆盖前捕获的 `wasBackupRunningBeforeUpdate` 并经 `BackupCompletionPolicy.makeState` 构造状态，避免边沿信息被覆盖导致兜底卸载失效；手动解锁 / 进入 Time Machine / 口令补录期间标记应用自挂载流程，不被误识别为外部挂载边沿。
+- 新增 `ScheduledBackupPolicy` 纯决策逻辑、`BackupCompletionPolicy.makeState` 与 22 项单元测试，单元测试增至 256 项。
 
 ### v1.3.5 — 2026-12-30
 

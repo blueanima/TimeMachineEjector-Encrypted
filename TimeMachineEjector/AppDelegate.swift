@@ -79,8 +79,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var backupRefreshTask: Task<Void, Never>?
     // 上一次尝试定时备份的时刻；挂载或启动失败后，下一次间隔前不再重试
     private var scheduledBackupAttemptDate: Date?
+    /// v1.3.6：上一次 refresh 观测到的磁盘状态，用于检测外部挂载边沿；nil 表示尚未建立基线。
+    private var lastObservedDiskStatus: BackupDiskStatus?
+    /// v1.3.6：本应用备份流程（含定时检查的 60s 兜底）的嵌套深度，> 0 时嵌套 refresh 的自挂载不算外部边沿。
+    private var appBackupFlowDepth = 0
+    private var isStartingBackupByApp: Bool { appBackupFlowDepth > 0 }
     private var scheduleTask: Task<Void, Never>?
     private var wakeObserver: NSObjectProtocol?
+    /// v1.3.6：外部卷挂载通知观察者，用于挂载瞬间即刻 refresh() 并进入挂载边沿检测。
+    private var mountObserver: NSObjectProtocol?
     // 完全磁盘访问权限状态与引导窗口
     private var fullDiskAccessStatus: FullDiskAccessStatus = .unknown
     private var permissionController: PermissionWindowController?
@@ -212,13 +219,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        // v1.3.6：外部卷挂载时立即 refresh()，由挂载边沿检测即刻判断是否需要强制备份。
+        // 5 分钟定时检查的前置 refresh() 保留为通知漏发时的兜底；测试环境不注册真实挂载观察。
+        if !isRunningTests, mountObserver == nil {
+            mountObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didMountNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { [weak self] in
+                    await self?.refresh()
+                }
+            }
+        }
+
         guard !Settings.isDisabled else { return }
 
         backupMonitor.start { [weak self] path in
             guard let self else { return }
             self.lastBackupMachineStorePath = path
             // waitUntilIdle() 已确认 tmutil status 的 Running=0，因此 isRunning 传 false。
-            await self.handleBackupFinished(path: path, isRunning: false, source: .notification)
+            // 通知路径不依赖「运行→结束」边沿，显式传入当前值即可。
+            await self.handleBackupFinished(
+                path: path,
+                isRunning: false,
+                wasBackupRunningBeforeUpdate: self.wasBackupRunning,
+                source: .notification
+            )
         }
         startSchedule()
     }
@@ -226,6 +253,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func stop() {
         backupMonitor.stop()
         stopSchedule()
+        if let mountObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(mountObserver)
+        }
+        mountObserver = nil
         endBackupActivity()
     }
 
@@ -234,20 +265,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 单元测试以本 app 为宿主启动，避免每次测试都挂载真实磁盘并触发备份
         guard !isRunningTests else { return }
         scheduleTask = Task { [weak self] in
-            var trigger = "launch"
+            var trigger: ScheduledBackupPolicy.Trigger = .launch
             while !Task.isCancelled {
                 guard let self else { return }
                 await startScheduledBackupIfDue(trigger: trigger)
                 await checkStaleBackup()
                 try? await Task.sleep(for: Self.scheduleCheckInterval)
-                trigger = "timer"
+                trigger = .timer
             }
         }
         // 睡眠期间可能已错过预定时刻，唤醒后立即检查一次
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { [weak self] in
                 guard let self else { return }
-                await startScheduledBackupIfDue(trigger: "wake")
+                await startScheduledBackupIfDue(trigger: .wake)
                 await checkStaleBackup()
             }
         }
@@ -489,9 +520,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 clearFailure()
             }
         }
-        // 必须在更新 wasBackupRunning 之前捕获边沿；随后 eject() 内的嵌套 refresh() 不会重复触发。
+        // 必须在更新 wasBackupRunning 之前捕获边沿并保存旧值，供下方 handleBackupFinished 使用；
+        // 随后 eject() 内的嵌套 refresh() 不会重复触发。
+        let wasBackupRunningBeforeUpdate = wasBackupRunning
         let shouldHandleBackupFinish = BackupCompletionPolicy.isRunningEdge(
-            wasBackupRunning: wasBackupRunning,
+            wasBackupRunning: wasBackupRunningBeforeUpdate,
             isRunning: isRunning
         )
         wasBackupRunning = isRunning
@@ -499,6 +532,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.destination = destination
         // schedule 在本次 refresh 内只算一次，供 applyStatusTitles / 诊断信息复用。
         currentSchedule = destination.map { TimeMachine.schedule(for: $0.id) }
+        // v1.3.6：必须在覆盖上一次观测状态前捕获挂载边沿；随后 startScheduledBackupIfDue
+        // 内的嵌套 refresh() 不会再次识别同一边沿。
+        let previousDiskStatus = lastObservedDiskStatus
         diskStatus = BackupDiskStatus(
             destination: destination,
             status: status,
@@ -507,6 +543,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             isStartingBackup: isStartingBackup,
             lastProgress: diskStatus.progress
         )
+        let shouldCheckScheduledBackupOnMount = currentSchedule.map { schedule in
+            ScheduledBackupPolicy.shouldCheckOnMount(
+                previousDiskStatus: previousDiskStatus,
+                currentDiskStatus: diskStatus,
+                isStartingBackupByApp: isStartingBackupByApp,
+                isDue: ScheduledBackupPolicy.isDue(
+                    schedule: schedule,
+                    at: .now,
+                    lastAttempt: scheduledBackupAttemptDate
+                )
+            )
+        } ?? false
+        lastObservedDiskStatus = diskStatus
         await refreshOtherDestinations(destinations)
         applyStatusTitles()
         updateBackupActivity()
@@ -519,7 +568,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let fallbackPath = lastBackupMachineStorePath
                 ?? destination?.mountPoint
                 ?? currentVolume?.mountPoint
-            await handleBackupFinished(path: fallbackPath ?? "", isRunning: isRunning, source: .runningEdge)
+            await handleBackupFinished(
+                path: fallbackPath ?? "",
+                isRunning: isRunning,
+                wasBackupRunningBeforeUpdate: wasBackupRunningBeforeUpdate,
+                source: .runningEdge
+            )
+        }
+        // v1.3.6：外部盘挂载瞬间立即检查是否到点（不等 5 分钟定时轮询）。
+        // 若上方完成处理已触发嵌套 refresh() 改变了观测状态，则放弃本次派发，避免备份刚结束就重入。
+        if shouldCheckScheduledBackupOnMount, lastObservedDiskStatus == diskStatus {
+            AppLogger.notice("External mount edge detected; checking scheduled backup immediately")
+            await startScheduledBackupIfDue(trigger: .mount)
         }
     }
 
@@ -742,10 +802,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func handleBackupFinished(
         path: String,
         isRunning: Bool,
+        wasBackupRunningBeforeUpdate: Bool,
         source: BackupCompletionPolicy.Source
     ) async {
-        let state = BackupCompletionPolicy.State(
-            wasBackupRunning: wasBackupRunning,
+        let state = BackupCompletionPolicy.makeState(
+            wasBackupRunningBeforeUpdate: wasBackupRunningBeforeUpdate,
             isRunning: isRunning,
             wasHandled: backupCompletionHandled,
             isDisabled: Settings.isDisabled,
@@ -791,6 +852,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @discardableResult
     private func startBackup(isAutomatic: Bool) async -> Bool {
         guard let destination, diskStatus.canStartBackup else { return false }
+        // v1.3.6：标记本应用发起的备份流程，期间嵌套 refresh() 观察到的挂载是自挂载，不算外部挂载边沿。
+        appBackupFlowDepth += 1
+        defer { appBackupFlowDepth -= 1 }
         let needsMount = diskStatus == .ejected
         backupRequestDate = .now
         await refresh()
@@ -832,31 +896,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return started
     }
 
-    /// 已卸载的磁盘 Time Machine 不会自行挂载，因此按设定的频率在到点时先挂载再开始备份。
+    /// v1.3.6：挂载边沿或定时轮询到点时立即强制发起备份（不带 `--auto`）。
+    /// 已卸载时先挂载，已挂载时直接启动；同一间隔内由 `scheduledBackupAttemptDate` 限流。
     /// 为便于事后用 `log show` 追踪，这一路径保留 notice 级别日志。
-    private func startScheduledBackupIfDue(trigger: String) async {
+    private func startScheduledBackupIfDue(trigger: ScheduledBackupPolicy.Trigger) async {
+        let triggerName = trigger.logName
         guard !Settings.isDisabled else {
-            Logger.app.notice("Scheduled backup check (\(trigger, privacy: .public)) skipped: disabled")
+            Logger.app.notice("Scheduled backup check (\(triggerName, privacy: .public)) skipped: disabled")
             return
         }
+        // 覆盖整个定时路径（含 60s 兜底卸载）：期间的嵌套 refresh 不把自挂载/启动态当外部边沿。
+        appBackupFlowDepth += 1
+        defer { appBackupFlowDepth -= 1 }
         await refresh()
-        // 备份中、启动中、未连接、已挂载（Time Machine 会自行开始）均跳过
-        guard let destination, diskStatus == .ejected else {
-            Logger.app.notice("Scheduled backup check (\(trigger, privacy: .public)) skipped: disk status is \(String(describing: self.diskStatus), privacy: .public)")
+        // 备份中、启动中、未连接、无目的地均跳过；已挂载与已卸载（含卸载失败）都允许到点主动发起
+        guard let destination, ScheduledBackupPolicy.canCheckSchedule(diskStatus) else {
+            Logger.app.notice("Scheduled backup check (\(triggerName, privacy: .public)) skipped: disk status is \(String(describing: self.diskStatus), privacy: .public)")
             return
         }
         let schedule = TimeMachine.schedule(for: destination.id)
         let lastBackup = schedule.lastBackupDate?.description ?? "unknown"
         let lastAttempt = scheduledBackupAttemptDate?.description ?? "none"
-        guard schedule.isDue(at: .now, lastAttempt: scheduledBackupAttemptDate) else {
-            Logger.app.notice("Scheduled backup check (\(trigger, privacy: .public)): not due (automatic: \(schedule.isAutomatic), interval: \(schedule.interval)s, last backup: \(lastBackup, privacy: .public), last attempt: \(lastAttempt, privacy: .public))")
+        guard ScheduledBackupPolicy.isDue(schedule: schedule, at: .now, lastAttempt: scheduledBackupAttemptDate) else {
+            Logger.app.notice("Scheduled backup check (\(triggerName, privacy: .public)): not due (automatic: \(schedule.isAutomatic), interval: \(schedule.interval)s, last backup: \(lastBackup, privacy: .public), last attempt: \(lastAttempt, privacy: .public))")
             return
         }
-        Logger.app.notice("Scheduled backup check (\(trigger, privacy: .public)): due (interval: \(schedule.interval)s, last backup: \(lastBackup, privacy: .public), last attempt: \(lastAttempt, privacy: .public))")
+        Logger.app.notice("Scheduled backup check (\(triggerName, privacy: .public)): due (interval: \(schedule.interval)s, last backup: \(lastBackup, privacy: .public), last attempt: \(lastAttempt, privacy: .public))")
         scheduledBackupAttemptDate = .now
-        await startBackup(isAutomatic: true)
-        Logger.app.notice("Scheduled backup requested. Disk status is \(String(describing: self.diskStatus), privacy: .public)")
-        // --auto 下 backupd 可能因条件不满足而不启动；等待同样时长后若仍空闲则重新卸载
+        let mode = ScheduledBackupPolicy.startMode(for: trigger)
+        await startBackup(isAutomatic: ScheduledBackupPolicy.usesAutomaticFlag(mode))
+        Logger.app.notice("Scheduled backup requested (mode: \(mode == .forced ? "forced" : "auto", privacy: .public)). Disk status is \(String(describing: self.diskStatus), privacy: .public)")
+        // 强制启动若仍未能进入 backupd，等待同样时长后若仍空闲则重新卸载，避免盘一直挂着
         try? await Task.sleep(for: .seconds(Self.backupStartTimeout))
         await refresh()
         guard diskStatus == .connected, let mountPoint = self.destination?.mountPoint else {
@@ -880,6 +950,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - 手动解锁 / 密码补录
 
     private func unlockCurrentVolume() async {
+        // 手动解锁只挂载、不启动备份；抬高深度以覆盖末尾 refresh()，避免自挂载被当成外部挂载边沿。
+        appBackupFlowDepth += 1
+        defer { appBackupFlowDepth -= 1 }
         guard let destination else { return }
         guard let uuid = Settings.volumeUUIDs[destination.id], !uuid.isEmpty else {
             recordFailure(.volumeUUIDUnknown)
@@ -905,6 +978,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pendingAction: PendingUnlock.Action,
         presentPassphraseOnMissing: Bool
     ) async -> Bool {
+        // 所有显式解锁挂载（手动解锁、进入 Time Machine、其他备份卷）都经此入口；
+        // 覆盖 diskutil mount 及调用方后续 refresh()，使其不被误判为外部盘挂载边沿。
+        // 外部盘物理插入不经过本方法，因此不会受影响。
+        appBackupFlowDepth += 1
+        defer { appBackupFlowDepth -= 1 }
         if let failure = await Disk.mountResult(uuid) {
             recordFailure(failure.failureCode)
             if presentPassphraseOnMissing, failure == .keychainEntryMissing || failure == .keychainEntryUnreadable {
@@ -942,6 +1020,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// 校验并保存补录的口令。口令只以字节形式在内存中流转，绝不写日志。
     private func submitPassphrase(_ passphrase: String) async -> PassphraseSubmitResult {
+        // 口令补录解锁成功后会挂载卷并 refresh()，同样属于应用发起的挂载而非外部插入。
+        appBackupFlowDepth += 1
+        defer { appBackupFlowDepth -= 1 }
         guard let pending = pendingUnlock else { return .failed }
         guard let passphraseData = passphrase.data(using: .utf8), !passphraseData.isEmpty else {
             return .incorrect
@@ -1466,6 +1547,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 进入 Time Machine 浏览界面：备份卷已挂载时直接进入；已卸载但可识别时先解锁/挂载，成功后再进入。
     /// 实测备份卷未挂载时 Time Machine.app 不显示界面（进程随即退出），所以必须先确保挂载。
     private func enterTimeMachineFlow() async {
+        // 覆盖解锁挂载与解锁闭包内的 refresh()；仅打开浏览界面不应触发定时/挂载备份。
+        appBackupFlowDepth += 1
+        defer { appBackupFlowDepth -= 1 }
         let plan = EnterTimeMachine.plan(enterTimeMachineContext)
         let outcome = await EnterTimeMachine.perform(
             plan: plan,
@@ -1542,6 +1626,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let volumeName = otherSnapshots.first(where: { $0.destination.id == destinationID })?.volume?.volumeName
         Task { [weak self] in
             guard let self else { return }
+            // 覆盖 performUnlock 与其后的 refresh()，避免手动解锁其它备份卷触发挂载边沿检查。
+            appBackupFlowDepth += 1
+            defer { appBackupFlowDepth -= 1 }
             await performUnlock(
                 uuid: uuid,
                 destinationID: destinationID,

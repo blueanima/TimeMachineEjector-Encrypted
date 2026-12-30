@@ -38,6 +38,30 @@ enum BackupCompletionPolicy {
         static let idle = State()
     }
 
+    /// 由调用方构造完成决策输入快照。
+    /// `wasBackupRunningBeforeUpdate` 必须传入在覆盖 `wasBackupRunning` 之前捕获的旧值：
+    /// 若误传覆盖后的当前值（边沿路径中恒为 false），`isRunningEdge` 会永远为 false，
+    /// 导致 `refresh()` 的运行→结束兜底卸载静默失效。
+    static func makeState(
+        wasBackupRunningBeforeUpdate: Bool,
+        isRunning: Bool,
+        wasHandled: Bool,
+        isDisabled: Bool,
+        keepMountedAfterBackup: Bool,
+        hasDestination: Bool,
+        hasMountedVolume: Bool
+    ) -> State {
+        State(
+            wasBackupRunning: wasBackupRunningBeforeUpdate,
+            isRunning: isRunning,
+            wasHandled: wasHandled,
+            isDisabled: isDisabled,
+            keepMountedAfterBackup: keepMountedAfterBackup,
+            hasDestination: hasDestination,
+            hasMountedVolume: hasMountedVolume
+        )
+    }
+
     /// 是否为一次真正的「运行→结束」边沿。
     /// `false → false`（静态挂载、手动解锁查看备份文件）与 `true → true`（备份中）均不是边沿。
     static func isRunningEdge(wasBackupRunning: Bool, isRunning: Bool) -> Bool {

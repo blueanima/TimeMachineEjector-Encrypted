@@ -34,6 +34,7 @@ Once access is granted, the window status turns green automatically:
 
 - **Auto unlock & mount encrypted APFS volumes**: when the backup volume is Locked, the app reads its passphrase from the login keychain, passes it to `diskutil apfs unlockVolume` via stdin, verifies the mount point, and then starts the backup.
 - **Auto eject after backup**: once the backup has really finished, the whole physical disk is unmounted (not powered off), ready to be replugged for the next backup. The menu then shows "Ejected (Safe to Remove)". `backupd`'s new-backup notification is the first-line trigger, backed up by a `tmutil status` "running → finished" edge fallback: auto eject still happens if the system never posts the notification. Both paths share one idempotent completion handler and only fire on a genuine backup-finish edge, so manually mounted volumes are never ejected by mistake.
+- **Back up as soon as the disk is mounted** (v1.3.6): the moment the backup disk mounts, the app immediately checks whether the system automatic backup interval is due and, if so, runs `tmutil startbackup` to force a backup instead of waiting for macOS to schedule one. An already-mounted disk is also checked on schedule; the "max of last backup / last attempt + interval" cadence prevents repeated backups when the disk is replugged several times a day.
 - **Manual unlock**: the "Unlock and Mount Backup Volume" menu item only unlocks and mounts — it does not start a backup. Enabled only while the volume is ejected and encrypted-locked. Together with "Enter Volume Password…" and "Eject Now" it is a fallback: since v1.3.4 these items are shown on demand and hidden (instead of greyed out) whenever they are not available.
 - **Clear status at a glance**: a single line shows backup state, percentage and the latest backup (e.g. `DATA: Not Connected · Latest backup: Yesterday at 6:52 PM`, `DATA: Backing Up… 42% · Latest backup: Today at 12:57 AM`), plus a separate line for encryption status (`DATA: Encrypted · Locked`).
 - **Full Disk Access check & guided setup**: on launch the app checks whether Full Disk Access is granted. If not, a window explains why it is needed and walks through three steps, with a button that opens the exact System Settings page. Returning from System Settings refreshes the status to "Granted"; **Permissions** in the About window opens the window at any time.
@@ -50,12 +51,12 @@ Once access is granted, the window status turns green automatically:
 
 ## Download
 
-Get the latest build from [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) (current version: **v1.3.5**):
+Get the latest build from [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) (current version: **v1.3.6**):
 
 | File | Notes |
 | --- | --- |
-| [`TimeMachineEjector-Encrypted-v1.3.5.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.5/TimeMachineEjector-Encrypted-v1.3.5.dmg) | Recommended. Open it and drag the app into your Applications folder |
-| [`TimeMachineEjector-Encrypted-v1.3.5.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.5/TimeMachineEjector-Encrypted-v1.3.5.zip) | Unzips to `TimeMachineEjector Encrypted.app` |
+| [`TimeMachineEjector-Encrypted-v1.3.6.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.6/TimeMachineEjector-Encrypted-v1.3.6.dmg) | Recommended. Open it and drag the app into your Applications folder |
+| [`TimeMachineEjector-Encrypted-v1.3.6.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.6/TimeMachineEjector-Encrypted-v1.3.6.zip) | Unzips to `TimeMachineEjector Encrypted.app` |
 
 Requirements: macOS 13 or later (developed and tested on macOS 27.3 / Apple Silicon).
 
@@ -97,7 +98,7 @@ The menu bar icon (the Time Machine symbol matching the new app icon, with an ex
 | Language ▸ | Follow System / 简体中文 / English |
 | Check for Updates… | manually check GitHub for a newer version |
 | Check for Updates on Launch | tick to check automatically at launch (off by default) |
-| About TimeMachineEjector Encrypted 1.3.5 | Opens the About window: app icon, version, Full Disk Access status, and four buttons — **Permissions**, **Run Self-Check…**, **Copy Diagnostics**, and **Project Home** (since v1.3.3, permissions, self-check and diagnostics live here instead of separate menu items) |
+| About TimeMachineEjector Encrypted 1.3.6 | Opens the About window: app icon, version, Full Disk Access status, and four buttons — **Permissions**, **Run Self-Check…**, **Copy Diagnostics**, and **Project Home** (since v1.3.3, permissions, self-check and diagnostics live here instead of separate menu items) |
 | Quit | Quits the app (⌘Q) |
 
 ### Language switching
@@ -147,13 +148,13 @@ Or run the executable with `--cli` (no menu, no dialogs, no notifications):
 
 ## Build & Test
 
-Requires macOS 13 or later and Xcode. Bundle id `com.blueanima.TimeMachineEjectorEncrypted`, display name `TimeMachineEjector Encrypted`, version `1.3.5` (build 15).
+Requires macOS 13 or later and Xcode. Bundle id `com.blueanima.TimeMachineEjectorEncrypted`, display name `TimeMachineEjector Encrypted`, version `1.3.6` (build 16).
 
 ```sh
 # Build
 xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
 
-# Run unit tests (234 tests: parsing, bilingual status/text, menu bar icon state, encrypted unlock & keychain value-format compatibility, three-state permission probe, migration, persistence, failure guide, self-check, notifications, update check, URL scheme, CLI, performance cache, Enter Time Machine entry, simplified menu & About window, merged status line & on-demand manual items, backup-finish edge fallback eject)
+# Run unit tests (256 tests: parsing, bilingual status/text, menu bar icon state, encrypted unlock & keychain value-format compatibility, three-state permission probe, migration, persistence, failure guide, self-check, notifications, update check, URL scheme, CLI, performance cache, Enter Time Machine entry, simplified menu & About window, merged status line & on-demand manual items, backup-finish edge fallback eject, mount-edge due check & forced backup)
 xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
 ```
 
@@ -189,6 +190,9 @@ It is enabled only while the backup volume is connected and in the Mounted, Ejec
 **The backup has finished, but the backup disk is still mounted?**
 Since v1.3.5, in addition to `backupd`'s new-backup notification, the app triggers a one-shot eject on the `tmutil status` Running=1 → Running=0 edge; both paths share the same idempotent completion handling and never eject twice. If the disk stays mounted, check that **Keep Mounted After Backup** and **Disable Auto Eject** are off and that no other process is holding the volume (see **Copy Diagnostics** and system logs).
 
+**The disk was mounted, but no backup started right away?**
+Since v1.3.6, the app checks on the mount edge whether the system automatic backup interval is due; it forces `tmutil startbackup` immediately only when automatic backups are on and the interval has elapsed. An already-mounted disk is also checked on schedule; if backupd has not started within 60 seconds, the disk is ejected again and a "backup did not start" failure is recorded.
+
 **Why do I need to "Remember password" in Finder first?**
 The app does not store passwords and has no password prompt (except the "Enter Volume Password…" recovery dialog). It only reads the keychain entry that Finder itself created. On first access macOS may ask for permission; choose **Always Allow** for this app rather than granting access to `/usr/bin/security`.
 
@@ -202,6 +206,17 @@ No. It only mounts/unlocks and ejects volumes, and calls `tmutil` to query statu
 - No telemetry and no auto-update component.
 
 ## Changelog
+
+### v1.3.6 — 2026-12-30
+
+Check on mount whether a backup is due and, if so, start a forced backup immediately:
+
+- Background: field diagnosis showed macOS can delay a backup by ~28 minutes after the disk mounts (e.g. mounted 19:05, backupd started 19:33:42). This release switches to "check on mount and force a backup when due".
+- `refresh()` now detects an external mount edge and checks the schedule immediately, without waiting for the 5-minute timer loop. Mounts/ejects performed by the app itself are excluded via a flow-depth marker, avoiding false edges and duplicate triggers.
+- Scheduled/mount checks allow `.connected` (already mounted) as well as `.ejected`/`.ejectFailed` (needs mounting), so an already-mounted disk is also proactively backed up when due. All scheduled/mount paths now call `tmutil startbackup` without `--auto`, preventing backupd from silently skipping due to power or similar conditions (still gated by the system Automatic Backups switch and due cadence).
+- Keeps `max(lastBackupDate, lastAttempt) + interval` throttling and the 60-second idle re-eject fallback: the daily-once cadence is respected and repeated replugs in one day never trigger duplicate backups. v1.3.5 completion handling and running-edge fallback eject semantics are unchanged.
+- Fixed the v1.3.5 running-edge fallback wiring: `handleBackupFinished` now takes `wasBackupRunningBeforeUpdate` captured before `refresh()` overwrites `wasBackupRunning` and builds its state through `BackupCompletionPolicy.makeState`, so the edge is no longer lost; manual unlock, Enter Time Machine and passphrase recovery are marked as app-initiated mounts so they are never mistaken for an external mount edge.
+- Added the `ScheduledBackupPolicy` pure decision logic, `BackupCompletionPolicy.makeState`, and 22 unit tests; total unit tests expanded to 256.
 
 ### v1.3.5 — 2026-12-30
 
