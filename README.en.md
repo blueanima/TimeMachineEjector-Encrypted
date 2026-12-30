@@ -33,7 +33,7 @@ Once access is granted, the window status turns green automatically:
 ## Features
 
 - **Auto unlock & mount encrypted APFS volumes**: when the backup volume is Locked, the app reads its passphrase from the login keychain, passes it to `diskutil apfs unlockVolume` via stdin, verifies the mount point, and then starts the backup.
-- **Auto eject after backup**: once the backup has really finished, the whole physical disk is unmounted (not powered off), ready to be replugged for the next backup. The menu then shows "Ejected (Safe to Remove)".
+- **Auto eject after backup**: once the backup has really finished, the whole physical disk is unmounted (not powered off), ready to be replugged for the next backup. The menu then shows "Ejected (Safe to Remove)". `backupd`'s new-backup notification is the first-line trigger, backed up by a `tmutil status` "running → finished" edge fallback: auto eject still happens if the system never posts the notification. Both paths share one idempotent completion handler and only fire on a genuine backup-finish edge, so manually mounted volumes are never ejected by mistake.
 - **Manual unlock**: the "Unlock and Mount Backup Volume" menu item only unlocks and mounts — it does not start a backup. Enabled only while the volume is ejected and encrypted-locked. Together with "Enter Volume Password…" and "Eject Now" it is a fallback: since v1.3.4 these items are shown on demand and hidden (instead of greyed out) whenever they are not available.
 - **Clear status at a glance**: a single line shows backup state, percentage and the latest backup (e.g. `DATA: Not Connected · Latest backup: Yesterday at 6:52 PM`, `DATA: Backing Up… 42% · Latest backup: Today at 12:57 AM`), plus a separate line for encryption status (`DATA: Encrypted · Locked`).
 - **Full Disk Access check & guided setup**: on launch the app checks whether Full Disk Access is granted. If not, a window explains why it is needed and walks through three steps, with a button that opens the exact System Settings page. Returning from System Settings refreshes the status to "Granted"; **Permissions** in the About window opens the window at any time.
@@ -50,12 +50,12 @@ Once access is granted, the window status turns green automatically:
 
 ## Download
 
-Get the latest build from [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) (current version: **v1.3.4**):
+Get the latest build from [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) (current version: **v1.3.5**):
 
 | File | Notes |
 | --- | --- |
-| [`TimeMachineEjector-Encrypted-v1.3.4.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.4/TimeMachineEjector-Encrypted-v1.3.4.dmg) | Recommended. Open it and drag the app into your Applications folder |
-| [`TimeMachineEjector-Encrypted-v1.3.4.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.4/TimeMachineEjector-Encrypted-v1.3.4.zip) | Unzips to `TimeMachineEjector Encrypted.app` |
+| [`TimeMachineEjector-Encrypted-v1.3.5.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.5/TimeMachineEjector-Encrypted-v1.3.5.dmg) | Recommended. Open it and drag the app into your Applications folder |
+| [`TimeMachineEjector-Encrypted-v1.3.5.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.5/TimeMachineEjector-Encrypted-v1.3.5.zip) | Unzips to `TimeMachineEjector Encrypted.app` |
 
 Requirements: macOS 13 or later (developed and tested on macOS 27.3 / Apple Silicon).
 
@@ -97,7 +97,7 @@ The menu bar icon (the Time Machine symbol matching the new app icon, with an ex
 | Language ▸ | Follow System / 简体中文 / English |
 | Check for Updates… | manually check GitHub for a newer version |
 | Check for Updates on Launch | tick to check automatically at launch (off by default) |
-| About TimeMachineEjector Encrypted 1.3.4 | Opens the About window: app icon, version, Full Disk Access status, and four buttons — **Permissions**, **Run Self-Check…**, **Copy Diagnostics**, and **Project Home** (since v1.3.3, permissions, self-check and diagnostics live here instead of separate menu items) |
+| About TimeMachineEjector Encrypted 1.3.5 | Opens the About window: app icon, version, Full Disk Access status, and four buttons — **Permissions**, **Run Self-Check…**, **Copy Diagnostics**, and **Project Home** (since v1.3.3, permissions, self-check and diagnostics live here instead of separate menu items) |
 | Quit | Quits the app (⌘Q) |
 
 ### Language switching
@@ -147,13 +147,13 @@ Or run the executable with `--cli` (no menu, no dialogs, no notifications):
 
 ## Build & Test
 
-Requires macOS 13 or later and Xcode. Bundle id `com.blueanima.TimeMachineEjectorEncrypted`, display name `TimeMachineEjector Encrypted`, version `1.3.4`.
+Requires macOS 13 or later and Xcode. Bundle id `com.blueanima.TimeMachineEjectorEncrypted`, display name `TimeMachineEjector Encrypted`, version `1.3.5` (build 15).
 
 ```sh
 # Build
 xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
 
-# Run unit tests (217 tests: parsing, bilingual status/text, menu bar icon state, encrypted unlock & keychain value-format compatibility, three-state permission probe, migration, persistence, failure guide, self-check, notifications, update check, URL scheme, CLI, performance cache, Enter Time Machine entry, simplified menu & About window, merged status line & on-demand manual items)
+# Run unit tests (234 tests: parsing, bilingual status/text, menu bar icon state, encrypted unlock & keychain value-format compatibility, three-state permission probe, migration, persistence, failure guide, self-check, notifications, update check, URL scheme, CLI, performance cache, Enter Time Machine entry, simplified menu & About window, merged status line & on-demand manual items, backup-finish edge fallback eject)
 xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
 ```
 
@@ -186,6 +186,9 @@ The encryption status appears only when the backup volume is connected and encry
 **"Back Up Now" does nothing?**
 It is enabled only while the backup volume is connected and in the Mounted, Ejected (Safe to Remove), or Eject Failed state. If unlocking fails, the backup is aborted; without Full Disk Access the guide window appears, and with no volume connected the status line shows "Not Connected".
 
+**The backup has finished, but the backup disk is still mounted?**
+Since v1.3.5, in addition to `backupd`'s new-backup notification, the app triggers a one-shot eject on the `tmutil status` Running=1 → Running=0 edge; both paths share the same idempotent completion handling and never eject twice. If the disk stays mounted, check that **Keep Mounted After Backup** and **Disable Auto Eject** are off and that no other process is holding the volume (see **Copy Diagnostics** and system logs).
+
 **Why do I need to "Remember password" in Finder first?**
 The app does not store passwords and has no password prompt (except the "Enter Volume Password…" recovery dialog). It only reads the keychain entry that Finder itself created. On first access macOS may ask for permission; choose **Always Allow** for this app rather than granting access to `/usr/bin/security`.
 
@@ -199,6 +202,15 @@ No. It only mounts/unlocks and ejects volumes, and calls `tmutil` to query statu
 - No telemetry and no auto-update component.
 
 ## Changelog
+
+### v1.3.5 — 2026-12-30
+
+Fixed the issue where a finished backup did not auto-eject when backupd did not post a new-backup notification:
+
+- Root cause: auto eject was driven solely by `com.apple.backupd.NewSystemBackupAvailableNotification`. When a backup was interrupted, did not commit a new snapshot, or the system did not post the notification, the app never ejected even though it had already observed `tmutil status` Running drop from 1 to 0.
+- Added a "running → finished" edge fallback in `refresh()` that feeds into the same completion handler as the notification path (disabled switch, Keep Mounted After Backup, completion-notification de-duplication, and failure recording are identical). It fires only once on a genuine edge, so manually unlocked/mounted volumes, menu refreshes, and static mounts are never ejected by mistake.
+- Both paths are de-duplicated with a per-session "completion handled" flag (reset on the `isRunning` rising edge): if the notification arrives first the edge skips, and if the edge ejects first a late notification only keeps the `BackupMonitor` logs without repeating the eject or completion notification. Whole-physical-disk resolution is unchanged.
+- Added 17 unit tests covering the edge truth table, idempotent de-duplication and gating conditions; total unit tests expanded to 234.
 
 ### v1.3.4 — 2026-12-29
 

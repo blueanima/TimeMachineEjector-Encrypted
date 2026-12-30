@@ -33,7 +33,7 @@
 ## 功能
 
 - **加密 APFS 卷自动解锁挂载**：备份前若备份卷处于锁定（Locked）状态，自动从登录钥匙串读取该卷密码，通过 stdin 交给 `diskutil apfs unlockVolume`，成功后校验挂载点再开始备份。
-- **备份结束自动卸载**：备份真正结束后卸载整个物理盘（不弹出、不断电），方便下次备份重新挂载；卸载完成后菜单显示「已卸载（可安全拔出）」。
+- **备份结束自动卸载**：备份真正结束后卸载整个物理盘（不弹出、不断电），方便下次备份重新挂载；卸载完成后菜单显示「已卸载（可安全拔出）」。以 `backupd` 的新备份通知为第一时间通道，并叠加 `tmutil status`「运行→结束」边沿兜底：即使系统未发出通知也会自动卸载，两条路径共用同一幂等完成处理，且仅在真正的备份结束边沿触发，不会误卸载手动挂载的卷。
 - **手动解锁**：菜单「解锁并挂载备份卷」只解锁挂载、不启动备份；仅在卷已卸载且处于加密锁定状态时可用。该入口与「输入卷密码…」「立即卸载」都属于兜底手段，v1.3.4 起按需显示：不可用时直接隐藏，不再常驻灰显占位。
 - **状态一目了然**：菜单内以一行显示备份状态、进度百分比与最近备份（如 `DATA：未连接 · 最近备份：昨天 18:52`、`DATA：正在备份… 42% · 最近备份：今天 00:57`），另以单独一行显示加密卷状态（`DATA：已加密 · 已锁定`）。
 - **权限检查与指引式引导**：启动时检查「完全磁盘访问权限」，未授权时弹出窗口说明原因并提供三步操作指引，可一键打开系统设置的对应页面；授权后切回应用会自动刷新为「已授权」；「关于」窗口中的「权限检查」可随时查看。
@@ -50,12 +50,12 @@
 
 ## 下载
 
-从 [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) 下载最新版本（当前 **v1.3.4**）：
+从 [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) 下载最新版本（当前 **v1.3.5**）：
 
 | 文件 | 说明 |
 | --- | --- |
-| [`TimeMachineEjector-Encrypted-v1.3.4.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.4/TimeMachineEjector-Encrypted-v1.3.4.dmg) | 推荐。打开后把应用拖入「应用程序」文件夹即可 |
-| [`TimeMachineEjector-Encrypted-v1.3.4.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.4/TimeMachineEjector-Encrypted-v1.3.4.zip) | 解压后得到 `TimeMachineEjector Encrypted.app` |
+| [`TimeMachineEjector-Encrypted-v1.3.5.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.5/TimeMachineEjector-Encrypted-v1.3.5.dmg) | 推荐。打开后把应用拖入「应用程序」文件夹即可 |
+| [`TimeMachineEjector-Encrypted-v1.3.5.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.5/TimeMachineEjector-Encrypted-v1.3.5.zip) | 解压后得到 `TimeMachineEjector Encrypted.app` |
 
 系统要求：macOS 13 及以上（在 macOS 27.3 / Apple Silicon 上开发与实测）。
 
@@ -97,7 +97,7 @@
 | 语言 ▸ | 跟随系统 / 简体中文 / English |
 | 检查更新… | 手动检查 GitHub 是否有新版本 |
 | 启动时检查更新 | 勾选后启动时自动检查（默认关闭） |
-| 关于 TimeMachineEjector Encrypted 1.3.4 | 打开「关于」主窗口：查看应用图标/版本与完全磁盘访问权限状态，内含「权限检查」「运行自检…」「复制诊断信息」「项目主页」四个按钮（v1.3.3 起权限检查、自检与诊断信息已并入此窗口，不再单独占用菜单栏） |
+| 关于 TimeMachineEjector Encrypted 1.3.5 | 打开「关于」主窗口：查看应用图标/版本与完全磁盘访问权限状态，内含「权限检查」「运行自检…」「复制诊断信息」「项目主页」四个按钮（v1.3.3 起权限检查、自检与诊断信息已并入此窗口，不再单独占用菜单栏） |
 | 退出 | 退出应用（⌘Q） |
 
 ### 语言切换
@@ -147,13 +147,13 @@ open "tmejector://selfcheck"   # 运行自检
 
 ## 构建与测试
 
-需要 macOS 13 及以上、Xcode。bundle id 为 `com.blueanima.TimeMachineEjectorEncrypted`，显示名为 `TimeMachineEjector Encrypted`，版本 `1.3.4`。
+需要 macOS 13 及以上、Xcode。bundle id 为 `com.blueanima.TimeMachineEjectorEncrypted`，显示名为 `TimeMachineEjector Encrypted`，版本 `1.3.5`（build 15）。
 
 ```sh
 # 构建
 xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
 
-# 运行单元测试（217 项：解析、状态与文案双语、菜单栏图标状态、加密卷解锁与钥匙串值格式兼容、权限三态、迁移与持久化、失败引导、自检、通知、更新检查、URL scheme、CLI、性能缓存、进入时间机器入口、菜单栏精简与关于窗口、状态行合并与手动项按需显示）
+# 运行单元测试（234 项：解析、状态与文案双语、菜单栏图标状态、加密卷解锁与钥匙串值格式兼容、权限三态、迁移与持久化、失败引导、自检、通知、更新检查、URL scheme、CLI、性能缓存、进入时间机器入口、菜单栏精简与关于窗口、状态行合并与手动项按需显示、备份结束边沿兜底卸载）
 xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
 ```
 
@@ -185,6 +185,9 @@ xcrun xctest "build/Build/Products/Debug/TimeMachineEjector Encrypted.app/Conten
 **点击「立即备份」后没有反应？**
 「立即备份」仅在备份卷已连接且处于「已挂载」「已卸载（可安全拔出）」或「卸载失败」状态时可用。若解锁失败，本次备份会中止；未授权时会弹出权限引导窗口，卷未连接时状态行显示「未连接」。
 
+**备份已结束，但备份盘还挂着没有自动卸载？**
+v1.3.5 起除 `backupd` 的新备份通知外，还会在 `tmutil status` 从 Running=1 变为 Running=0 时触发一次边沿兜底卸载；两条路径共用同一幂等完成处理，不会重复卸载。若仍保持挂载，请确认未勾选「备份后保持挂载」「禁用自动卸载」，且卷未被其他进程占用（可查看「复制诊断信息」与系统日志）。
+
 **为什么需要先在 Finder 里「记住密码」？**
 应用不保存密码，也不弹密码输入框；它只读取登录钥匙串中由 Finder 写入的那条密码记录（若确实没有，可通过「输入卷密码…」补录）。首次访问该条目时 macOS 会弹权限请求，请选择「始终允许」授权给本应用，而不是 `/usr/bin/security`。
 
@@ -198,6 +201,15 @@ xcrun xctest "build/Build/Products/Debug/TimeMachineEjector Encrypted.app/Conten
 - 应用不收集遥测，也不含自动更新组件。
 
 ## 更新日志
+
+### v1.3.5 — 2026-12-30
+
+修复 backupd 未发出新备份通知时备份结束不自动卸载的问题：
+
+- 根因：自动卸载此前只由 `com.apple.backupd.NewSystemBackupAvailableNotification` 驱动；当备份中断、未提交新快照或系统未发出该通知时，即使应用已通过 `tmutil status` 观测到 Running 从 1 落 0，也不会触发卸载，卷一直保持挂载。
+- 新增「备份运行→结束」边沿兜底自动卸载：`refresh()` 在 `wasBackupRunning == true && !isRunning` 时汇入与通知路径同一套完成处理（禁用开关、备份后保持挂载、完成通知去重、失败记录一致）；仅在真正边沿触发一次，手动解锁挂载查看备份文件、打开菜单或静态挂载均不会误卸载。
+- 两条路径通过「本次备份已处理」标记幂等去重（`isRunning` 上升沿重置）：通知先到则边沿跳过，边沿先卸载则迟到通知只保留 `BackupMonitor` 日志、不重复卸载与通知；卸载目标整盘解析逻辑不变。
+- 新增 17 项边沿真值表、幂等去重与开关条件单元测试，单元测试增至 234 项。
 
 ### v1.3.4 — 2026-12-29
 

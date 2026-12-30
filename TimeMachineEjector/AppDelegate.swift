@@ -110,6 +110,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var failureNotificationTimes: [String: Date] = [:]
     private var backupFinishedNotified = false
     private var wasBackupRunning = false
+    /// v1.3.5：本次备份会话是否已由通知路径或边沿兜底路径处理完成；`isRunning` 上升沿时重置。
+    private var backupCompletionHandled = false
+    /// v1.3.5：BackupMonitor 最近一次记住的 MachineStorePath，供边沿兜底路径解析物理盘。
+    private var lastBackupMachineStorePath: String?
     private var backupActivity: NSObjectProtocol?
     private var otherSnapshots: [OtherDestinationSnapshot] = []
     private var currentOtherRows: [OtherDestinationMenuModel.Row] = []
@@ -212,7 +216,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         backupMonitor.start { [weak self] path in
             guard let self else { return }
-            await handleBackupFinished(path: path)
+            self.lastBackupMachineStorePath = path
+            // waitUntilIdle() 已确认 tmutil status 的 Running=0，因此 isRunning 传 false。
+            await self.handleBackupFinished(path: path, isRunning: false, source: .notification)
         }
         startSchedule()
     }
@@ -475,12 +481,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             backupRequestDate = nil
             if !wasBackupRunning {
                 backupFinishedNotified = false
+                backupCompletionHandled = false
+                lastBackupMachineStorePath = nil
             }
             // 备份实际开始运行：清除上一次失败（钥匙串保存失败除外，直到成功保存）
             if let failure = lastFailure, failure.code != .keychainSaveFailed {
                 clearFailure()
             }
         }
+        // 必须在更新 wasBackupRunning 之前捕获边沿；随后 eject() 内的嵌套 refresh() 不会重复触发。
+        let shouldHandleBackupFinish = BackupCompletionPolicy.isRunningEdge(
+            wasBackupRunning: wasBackupRunning,
+            isRunning: isRunning
+        )
         wasBackupRunning = isRunning
         let isStartingBackup = backupRequestDate.map { Date.now.timeIntervalSince($0) < Self.backupStartTimeout } ?? false
         self.destination = destination
@@ -500,6 +513,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshUntilBackupFinishes()
         // 重新校验已打开菜单中各菜单项的有效状态
         statusItem.menu?.update()
+        // v1.3.5：backupd 未发出 NewSystemBackupAvailable 通知时的兜底自动卸载。
+        // 优先使用 BackupMonitor 记住的 MachineStorePath，否则用主目的地挂载点 / 当前卷挂载点。
+        if shouldHandleBackupFinish {
+            let fallbackPath = lastBackupMachineStorePath
+                ?? destination?.mountPoint
+                ?? currentVolume?.mountPoint
+            await handleBackupFinished(path: fallbackPath ?? "", isRunning: isRunning, source: .runningEdge)
+        }
     }
 
     /// 刷新附加备份目的地的快照并按需重建「其他备份卷」子菜单（签名变化时才重建，避免闪烁）。
@@ -716,18 +737,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return isEjected
     }
 
-    /// BackupMonitor 完成回调路径：按「备份后保持挂载」决定是否卸载，并发送一次完成通知。
-    private func handleBackupFinished(path: String) async {
-        guard !Settings.isDisabled else { return }
-        if Settings.keepMountedAfterBackup {
-            await refresh()
-            Logger.app.notice("Backup finished; keeping \(path, privacy: .public) mounted")
-            notifyBackupFinished(keptMounted: true)
+    /// 统一的备份完成处理入口：BackupMonitor 通知路径与 refresh() 边沿兜底路径共用。
+    /// 由 `BackupCompletionPolicy` 决策，并以 `backupCompletionHandled` 保证同一次备份至多处理一次。
+    private func handleBackupFinished(
+        path: String,
+        isRunning: Bool,
+        source: BackupCompletionPolicy.Source
+    ) async {
+        let state = BackupCompletionPolicy.State(
+            wasBackupRunning: wasBackupRunning,
+            isRunning: isRunning,
+            wasHandled: backupCompletionHandled,
+            isDisabled: Settings.isDisabled,
+            keepMountedAfterBackup: Settings.keepMountedAfterBackup,
+            hasDestination: destination != nil,
+            hasMountedVolume: currentVolume?.isMounted == true
+        )
+        let action = BackupCompletionPolicy.decide(source: source, state: state, path: path)
+        switch action {
+        case .none:
             return
-        }
-        let ejected = await eject(path)
-        if ejected {
-            notifyBackupFinished(keptMounted: false)
+        case .keepMounted(let keptPath):
+            // 置位后再刷新/通知，避免后续路径重复处理。
+            backupCompletionHandled = true
+            await refresh()
+            Logger.app.notice("Backup finished; keeping \(keptPath, privacy: .public) mounted")
+            notifyBackupFinished(keptMounted: true)
+        case .eject(let ejectPath):
+            backupCompletionHandled = true
+            if source == .runningEdge {
+                Logger.app.notice("Backup ended without notification; running-edge fallback for \(ejectPath, privacy: .public)")
+            }
+            let ejected = await eject(ejectPath)
+            if ejected {
+                notifyBackupFinished(keptMounted: false)
+            }
         }
     }
 
