@@ -3,6 +3,7 @@
 //  TimeMachineEjector Encrypted
 //
 //  v1.3.6：挂载即查到点并强制备份的纯决策逻辑。
+//  v1.4.0：每次外部挂载都备份（10 分钟防抖 + 挂载会话跟踪），保留原有 24h 到点定时检查作为兜底。
 //  AppDelegate.refresh() 的挂载边沿检测与 startScheduledBackupIfDue(trigger:) 的
 //  状态守卫、到点判定、启动模式共用本类型，避免条件分散在异步流程中。
 //  全部接口只处理值类型，不触碰磁盘、tmutil 或 UserDefaults。
@@ -19,7 +20,7 @@ enum ScheduledBackupPolicy {
         case forced
     }
 
-    /// 定时检查触发来源；`mount` 为 v1.3.6 新增的外部挂载边沿。
+    /// 定时检查触发来源；`mount` 为 v1.3.6 新增、v1.4.0 起「每次外部挂载都备份」的外部挂载边沿。
     enum Trigger: Equatable, CaseIterable {
         case launch
         case timer
@@ -35,6 +36,9 @@ enum ScheduledBackupPolicy {
             }
         }
     }
+
+    /// v1.4.0：外部挂载强制备份的最短防抖：距 max(上次备份, 上次尝试) 至少 10 分钟。
+    static let mountBackupDebounce: TimeInterval = 10 * 60
 
     /// 卷当前是否已挂载。「卸载失败」时卷仍挂载，因此同样视为已挂载。
     static func isMounted(_ status: BackupDiskStatus) -> Bool {
@@ -70,15 +74,17 @@ enum ScheduledBackupPolicy {
         return true
     }
 
-    /// `refresh()` 是否需要立刻发起挂载边沿检查。
-    /// 仅当「外部挂载边沿 ∧ 当前状态允许检查 ∧ 计划已到点」时为真。
+    /// v1.4.0：外部挂载边沿是否进入挂载备份检查。
+    /// 条件：外部挂载边沿（非本应用自挂载/手动解锁/进入时间机器/补录口令触发）、
+    /// 当前状态允许检查、本次挂载会话尚未触发/处理过备份。
     static func shouldCheckOnMount(
         previousDiskStatus: BackupDiskStatus?,
         currentDiskStatus: BackupDiskStatus,
         isStartingBackupByApp: Bool,
-        isDue: Bool
+        session: MountBackupSessionTracker
     ) -> Bool {
-        guard isDue, canCheckSchedule(currentDiskStatus) else { return false }
+        guard session.isPending else { return false }
+        guard canCheckSchedule(currentDiskStatus) else { return false }
         return isExternalMountEdge(
             previousDiskStatus: previousDiskStatus,
             currentDiskStatus: currentDiskStatus,
@@ -86,10 +92,46 @@ enum ScheduledBackupPolicy {
         )
     }
 
-    /// 统一的到点判定：`isAutomatic` 为真、存在上次备份时间，且距离
-    /// `max(lastBackupDate, lastAttempt)` 已超过一个自动备份间隔。
+    /// v1.4.0：外部挂载边沿强制备份的时间判定。
+    /// - 尊重系统「自动备份」开关：`AutoBackup == true` 才主动备份；
+    /// - 最短防抖：距 max(lastBackupDate, lastAttempt) 已满 10 分钟；
+    /// - 新盘/无快照历史（`lastBackupDate == nil`）视为需要备份（不再要求必须已知上次备份时间）。
+    static func isMountBackupDue(
+        schedule: TimeMachine.Schedule,
+        at date: Date,
+        lastAttempt: Date?
+    ) -> Bool {
+        guard schedule.isAutomatic else { return false }
+        let last = max(schedule.lastBackupDate ?? .distantPast, lastAttempt ?? .distantPast)
+        return last.addingTimeInterval(mountBackupDebounce) <= date
+    }
+
+    /// v1.4.0：完整的挂载边沿强制备份判定（边沿 + 会话 + 状态 + 自动备份开关 + 10 分钟防抖）。
+    static func shouldBackUpOnMount(
+        previousDiskStatus: BackupDiskStatus?,
+        currentDiskStatus: BackupDiskStatus,
+        isStartingBackupByApp: Bool,
+        schedule: TimeMachine.Schedule,
+        lastAttempt: Date?,
+        now: Date,
+        session: MountBackupSessionTracker
+    ) -> Bool {
+        guard shouldCheckOnMount(
+            previousDiskStatus: previousDiskStatus,
+            currentDiskStatus: currentDiskStatus,
+            isStartingBackupByApp: isStartingBackupByApp,
+            session: session
+        ) else {
+            return false
+        }
+        return isMountBackupDue(schedule: schedule, at: now, lastAttempt: lastAttempt)
+    }
+
+    /// 统一的 24h 到点判定（launch/timer/wake 定时检查的兜底节奏）：
+    /// `isAutomatic` 为真、存在上次备份时间，且距离 `max(lastBackupDate, lastAttempt)`
+    /// 已超过一个自动备份间隔。
     /// `lastAttempt` 即 AppDelegate 的 `scheduledBackupAttemptDate`，
-    /// 保证同一间隔内多次插拔/refresh 不会重复发起备份。
+    /// 保证同一间隔内多次 refresh/插拔不会重复发起备份。
     static func isDue(
         schedule: TimeMachine.Schedule,
         at date: Date,
@@ -99,7 +141,7 @@ enum ScheduledBackupPolicy {
     }
 
     /// 所有定时/挂载路径统一采用强制启动（不带 `--auto`）。
-    /// `schedule.isDue` 已保证系统自动备份开启且到点，因此不会绕过用户的关闭开关。
+    /// 到点/防抖判定已保证系统自动备份开启，因此不会绕过用户的关闭开关。
     static func startMode(for trigger: Trigger) -> BackupStartMode {
         switch trigger {
         case .launch, .timer, .wake, .mount:

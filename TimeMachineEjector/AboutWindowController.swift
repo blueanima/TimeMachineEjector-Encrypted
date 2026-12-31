@@ -4,6 +4,7 @@
 //
 //  v1.3.3 菜单栏精简后的「关于」主窗口：应用图标、名称与版本、简短说明、
 //  完全磁盘访问权限状态，以及权限检查 / 运行自检 / 复制诊断信息 / 项目主页四个入口。
+//  v1.4.0：新增系统通知授权状态行；系统通知为 denied 时显示引导提示与「打开通知设置」按钮。
 //  所有外部动作均通过闭包注入，便于单元测试不打开真实窗口、不弹窗、不调用 NSWorkspace。
 //
 
@@ -34,6 +35,12 @@ final class AboutWindowController: NSWindowController {
         set { handlers.onOpenGitHub = newValue }
     }
 
+    /// v1.4.0：系统通知 denied 时「打开通知设置」按钮的闭包。
+    var onOpenNotificationSettings: (() -> Void)? {
+        get { handlers.onOpenNotificationSettings }
+        set { handlers.onOpenNotificationSettings = newValue }
+    }
+
     /// 窗口关闭回调；AppDelegate 借此释放对控制器的强引用。
     var onClose: (() -> Void)?
 
@@ -41,12 +48,16 @@ final class AboutWindowController: NSWindowController {
     private let appVersion: String
     private let appBuild: String
     private var permissionStatus: FullDiskAccessStatus = .unknown
+    private var notificationState: NotificationAuthorizationState = .unknown
 
     private let iconView = NSImageView()
     private let appNameLabel = NSTextField(labelWithString: "")
     private let versionLabel = NSTextField(labelWithString: "")
     private let descriptionLabel = NSTextField(wrappingLabelWithString: "")
     private let permissionStatusLabel = NSTextField(labelWithString: "")
+    private let notificationStatusLabel = NSTextField(labelWithString: "")
+    private let notificationHintLabel = NSTextField(wrappingLabelWithString: "")
+    private let notificationSettingsButton = NSButton(title: "", target: nil, action: nil)
     private let permissionsButton = NSButton(title: "", target: nil, action: nil)
     private let selfCheckButton = NSButton(title: "", target: nil, action: nil)
     private let copyDiagnosticsButton = NSButton(title: "", target: nil, action: nil)
@@ -92,6 +103,13 @@ final class AboutWindowController: NSWindowController {
         applyPanel()
     }
 
+    /// 系统通知授权状态变化时刷新窗口展示（打开关于窗口、从系统设置返回或切换通知开关时调用）。
+    func updateNotifications(_ state: NotificationAuthorizationState) {
+        guard state != notificationState else { return }
+        notificationState = state
+        applyPanel()
+    }
+
     /// 语言切换时按当前语言重新应用所有文案。
     func refreshLocalization() {
         applyPanel()
@@ -124,11 +142,19 @@ final class AboutWindowController: NSWindowController {
         descriptionLabel.font = .systemFont(ofSize: 12)
         descriptionLabel.textColor = .secondaryLabelColor
         permissionStatusLabel.font = .boldSystemFont(ofSize: 12)
+        notificationStatusLabel.font = .boldSystemFont(ofSize: 12)
+        notificationHintLabel.font = .systemFont(ofSize: 11)
+        notificationHintLabel.textColor = .secondaryLabelColor
+        notificationHintLabel.isHidden = true
+        notificationSettingsButton.isHidden = true
         feedbackLabel.font = .systemFont(ofSize: 11)
         feedbackLabel.textColor = .secondaryLabelColor
         feedbackLabel.isHidden = true
 
-        for button in [permissionsButton, selfCheckButton, copyDiagnosticsButton, openGitHubButton] {
+        let buttons = [
+            permissionsButton, selfCheckButton, copyDiagnosticsButton, openGitHubButton, notificationSettingsButton
+        ]
+        for button in buttons {
             button.bezelStyle = .rounded
             button.widthAnchor.constraint(equalToConstant: Self.buttonWidth).isActive = true
         }
@@ -140,6 +166,8 @@ final class AboutWindowController: NSWindowController {
         copyDiagnosticsButton.action = #selector(copyDiagnosticsClicked(_:))
         openGitHubButton.target = self
         openGitHubButton.action = #selector(openGitHubClicked(_:))
+        notificationSettingsButton.target = self
+        notificationSettingsButton.action = #selector(notificationSettingsClicked(_:))
 
         let headerText = NSStackView(views: [appNameLabel, versionLabel])
         headerText.orientation = .vertical
@@ -159,7 +187,8 @@ final class AboutWindowController: NSWindowController {
         secondRow.spacing = 10
 
         let stack = NSStackView(views: [
-            header, descriptionLabel, permissionStatusLabel, firstRow, secondRow, feedbackLabel
+            header, descriptionLabel, permissionStatusLabel, notificationStatusLabel,
+            notificationHintLabel, notificationSettingsButton, firstRow, secondRow, feedbackLabel
         ])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -176,7 +205,7 @@ final class AboutWindowController: NSWindowController {
             stack.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor, constant: -Self.horizontalInset),
         ])
 
-        for label in [descriptionLabel, feedbackLabel] {
+        for label in [descriptionLabel, notificationHintLabel, feedbackLabel] {
             label.maximumNumberOfLines = 0
             label.lineBreakMode = .byWordWrapping
             label.preferredMaxLayoutWidth = Self.textWidth
@@ -200,7 +229,8 @@ final class AboutWindowController: NSWindowController {
             appName: appName,
             version: appVersion,
             build: appBuild,
-            permissionStatus: permissionStatus
+            permissionStatus: permissionStatus,
+            notificationState: notificationState
         )
         window?.title = panel.windowTitle
         appNameLabel.stringValue = panel.appName
@@ -208,16 +238,34 @@ final class AboutWindowController: NSWindowController {
         descriptionLabel.stringValue = panel.description
         permissionStatusLabel.stringValue = panel.permissionStatus
         permissionStatusLabel.textColor = statusColor
+        notificationStatusLabel.stringValue = panel.notificationStatus
+        notificationStatusLabel.textColor = notificationStatusColor
+        notificationHintLabel.stringValue = panel.notificationHint ?? ""
+        notificationHintLabel.isHidden = panel.notificationHint == nil
         feedbackLabel.stringValue = panel.diagnosticsCopied
+        let showsNotificationSettings = panel.buttons.contains { $0.action == .openNotificationSettings }
+        notificationSettingsButton.isHidden = !showsNotificationSettings
         for button in panel.buttons {
             switch button.action {
             case .permissions: permissionsButton.title = button.title
             case .selfCheck: selfCheckButton.title = button.title
             case .copyDiagnostics: copyDiagnosticsButton.title = button.title
             case .openGitHub: openGitHubButton.title = button.title
+            case .openNotificationSettings: notificationSettingsButton.title = button.title
             }
         }
         resizeToFit()
+    }
+
+    private var notificationStatusColor: NSColor {
+        switch notificationState {
+        case .authorized, .provisional, .ephemeral:
+            .systemGreen
+        case .denied:
+            .systemOrange
+        case .unknown, .notDetermined:
+            .secondaryLabelColor
+        }
     }
 
     private var statusColor: NSColor {
@@ -255,6 +303,11 @@ final class AboutWindowController: NSWindowController {
     @objc private func openGitHubClicked(_ sender: Any?) {
         hideFeedback()
         handlers.perform(.openGitHub)
+    }
+
+    @objc private func notificationSettingsClicked(_ sender: Any?) {
+        hideFeedback()
+        handlers.perform(.openNotificationSettings)
     }
 }
 

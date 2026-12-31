@@ -12,16 +12,21 @@ import XCTest
 
 final class AboutMenuTests: XCTestCase {
     private let appName = "TimeMachineEjector Encrypted"
-    private let version = "1.3.6"
-    private let build = "16"
+    private let version = "1.4.0"
+    private let build = "17"
 
-    private func panel(language: ResolvedLanguage, status: FullDiskAccessStatus = .granted) -> AboutPanelModel.Panel {
+    private func panel(
+        language: ResolvedLanguage,
+        status: FullDiskAccessStatus = .granted,
+        notificationState: NotificationAuthorizationState = .unknown
+    ) -> AboutPanelModel.Panel {
         AboutPanelModel.make(
             language: language,
             appName: appName,
             version: version,
             build: build,
-            permissionStatus: status
+            permissionStatus: status,
+            notificationState: notificationState
         )
     }
 
@@ -93,14 +98,19 @@ final class AboutMenuTests: XCTestCase {
         handlers.onSelfCheck = { fired.append(.selfCheck) }
         handlers.onCopyDiagnostics = { fired.append(.copyDiagnostics) }
         handlers.onOpenGitHub = { fired.append(.openGitHub) }
+        handlers.onOpenNotificationSettings = { fired.append(.openNotificationSettings) }
 
         for action in AboutPanelModel.Action.allCases {
             handlers.perform(action)
         }
-        XCTAssertEqual(fired, [.permissions, .selfCheck, .copyDiagnostics, .openGitHub])
+        XCTAssertEqual(
+            fired,
+            [.permissions, .selfCheck, .copyDiagnostics, .openGitHub, .openNotificationSettings]
+        )
 
         // 未注入闭包时不应崩溃
         AboutPanelModel.ActionHandlers().perform(.selfCheck)
+        AboutPanelModel.ActionHandlers().perform(.openNotificationSettings)
     }
 
     func testMenuAboutTitleMatchesAboutWindowTitleInBothLanguages() {
@@ -111,6 +121,25 @@ final class AboutMenuTests: XCTestCase {
             XCTAssertEqual(titles[.selfCheck], l10n.runSelfCheck)
             XCTAssertEqual(titles[.copyDiagnostics], l10n.copyDiagnostics)
             XCTAssertEqual(titles[.permissions], l10n.aboutPermissionsButton)
+        }
+    }
+
+    func testAboutPanelDeniedNotificationsAddsOpenSettingsButton() {
+        for language in [ResolvedLanguage.zhHans, .english] {
+            let denied = panel(language: language, notificationState: .denied)
+            XCTAssertEqual(denied.buttons.map(\.action), [
+                .permissions, .selfCheck, .copyDiagnostics, .openGitHub, .openNotificationSettings
+            ])
+            XCTAssertEqual(denied.buttons.last?.title, L10n(language: language).openNotificationSettings)
+            XCTAssertEqual(denied.notificationHint, L10n(language: language).notificationDeniedHint)
+            // 非 denied 状态不提供该按钮，窗口保持四个按钮
+            for state in NotificationAuthorizationState.allCases where state != .denied {
+                let normal = panel(language: language, notificationState: state)
+                XCTAssertEqual(normal.buttons.map(\.action), [
+                    .permissions, .selfCheck, .copyDiagnostics, .openGitHub
+                ], "state: \(state)")
+                XCTAssertNil(normal.notificationHint, "state: \(state)")
+            }
         }
     }
 

@@ -34,29 +34,29 @@
 
 - **加密 APFS 卷自动解锁挂载**：备份前若备份卷处于锁定（Locked）状态，自动从登录钥匙串读取该卷密码，通过 stdin 交给 `diskutil apfs unlockVolume`，成功后校验挂载点再开始备份。
 - **备份结束自动卸载**：备份真正结束后卸载整个物理盘（不弹出、不断电），方便下次备份重新挂载；卸载完成后菜单显示「已卸载（可安全拔出）」。以 `backupd` 的新备份通知为第一时间通道，并叠加 `tmutil status`「运行→结束」边沿兜底：即使系统未发出通知也会自动卸载，两条路径共用同一幂等完成处理，且仅在真正的备份结束边沿触发，不会误卸载手动挂载的卷。
-- **挂载即查到点并强制备份**（v1.3.6）：检测到备份盘挂载后立刻检查系统自动备份是否已到点，到点即执行 `tmutil startbackup` 强制发起备份，不再等待 macOS 自行调度；已挂载状态下到点也会主动发起，并沿用「距离上次备份/上次尝试满一个自动备份间隔」的节奏，同一天内反复插拔不会重复备份。
+- **每次外部挂载都备份**（v1.4.0）：检测到外部备份盘挂载边沿后立即强制发起 `tmutil startbackup`（不带 `--auto`），不再等 macOS 自行调度；同一挂载会话只触发一次，10 分钟最短防抖（距上次备份/上次尝试），并尊重系统「自动备份」开关（关闭时不主动备份）；新盘/无快照历史同样触发。保留原有 24 小时到点定时检查作为兜底（盘持续挂载超过 24 小时仍未备份时也会发起）。本应用自挂载、手动解锁、进入时间机器与补录口令不会触发。
 - **手动解锁**：菜单「解锁并挂载备份卷」只解锁挂载、不启动备份；仅在卷已卸载且处于加密锁定状态时可用。该入口与「输入卷密码…」「立即卸载」都属于兜底手段，v1.3.4 起按需显示：不可用时直接隐藏，不再常驻灰显占位。
 - **状态一目了然**：菜单内以一行显示备份状态、进度百分比与最近备份（如 `DATA：未连接 · 最近备份：昨天 18:52`、`DATA：正在备份… 42% · 最近备份：今天 00:57`），另以单独一行显示加密卷状态（`DATA：已加密 · 已锁定`）。
 - **权限检查与指引式引导**：启动时检查「完全磁盘访问权限」，未授权时弹出窗口说明原因并提供三步操作指引，可一键打开系统设置的对应页面；授权后切回应用会自动刷新为「已授权」；「关于」窗口中的「权限检查」可随时查看。
 - **失败原因可见**：解锁/挂载/卸载失败时，菜单显示具体原因（如「找不到钥匙串密码」「被系统隐私沙箱拦截」「磁盘上其它卷正在使用」），点击弹出引导窗口给出处理步骤与一键操作。
 - **首次自检**：「关于」窗口中的「运行自检…」逐项检查配置是否就绪，失败项给出明确指引；也用于快速排查「我装了但没自动跑」的问题。
 - **钥匙串密码补录**：当钥匙串里没有备份卷密码时，弹出安全输入框，输入一次、验证通过后自动写入登录钥匙串，之后自动备份无需再输入。
-- **系统通知**：备份完成、备份失败、备份超期时发本地通知（可开关），点击通知直达对应引导。
+- **系统通知**：备份完成、备份失败、备份超期时发本地通知（可开关），点击通知直达对应引导；「关于」窗口显示系统通知授权状态，被系统拒绝时提供「打开通知设置」入口，从菜单重新开启通知时也会提示到系统设置开启。
 - **备份进度与异常角标**：菜单栏图标旁显示备份进度百分比（`42%`），异常或备份超期时显示警示角标。
 - **多备份盘支持**：多个 Time Machine 备份目的地时，菜单「其他备份卷」列出各自状态与手动解锁入口（自动备份仍作用于当前主目的地）。
 - **中英文切换**：菜单「语言 / Language」可选「跟随系统 / 简体中文 / English」，所有菜单、状态、窗口文案与日期格式即时切换，并持久化保存。
 - **URL scheme 与命令行**：支持 `tmejector://backup|unlock|eject|status|selfcheck` 与 `--cli` 命令行入口，便于脚本化与快捷指令集成。
-- **更新检查**：可选「启动时检查更新」（默认关闭）或手动「检查更新…」，直接查询 GitHub Releases，无第三方依赖。
+- **更新检查**：可选「启动时检查更新」（默认关闭）或手动「检查更新…」，直接查询 GitHub Releases，无第三方依赖；自动检查失败时最多静默重试 1 次（延迟 10 秒），手动检查失败仍弹窗提示、不重试。
 - **无自动更新**：已移除上游的 Sparkle 自动更新与 appcast，不会被上游版本覆盖。
 
 ## 下载
 
-从 [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) 下载最新版本（当前 **v1.3.6**）：
+从 [GitHub Releases](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/latest) 下载最新版本（当前 **v1.4.0**）：
 
 | 文件 | 说明 |
 | --- | --- |
-| [`TimeMachineEjector-Encrypted-v1.3.6.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.6/TimeMachineEjector-Encrypted-v1.3.6.dmg) | 推荐。打开后把应用拖入「应用程序」文件夹即可 |
-| [`TimeMachineEjector-Encrypted-v1.3.6.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.3.6/TimeMachineEjector-Encrypted-v1.3.6.zip) | 解压后得到 `TimeMachineEjector Encrypted.app` |
+| [`TimeMachineEjector-Encrypted-v1.4.0.dmg`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.4.0/TimeMachineEjector-Encrypted-v1.4.0.dmg) | 推荐。打开后把应用拖入「应用程序」文件夹即可 |
+| [`TimeMachineEjector-Encrypted-v1.4.0.zip`](https://github.com/blueanima/TimeMachineEjector-Encrypted/releases/download/v1.4.0/TimeMachineEjector-Encrypted-v1.4.0.zip) | 解压后得到 `TimeMachineEjector Encrypted.app` |
 
 系统要求：macOS 13 及以上（在 macOS 27.3 / Apple Silicon 上开发与实测）。
 
@@ -98,7 +98,7 @@
 | 语言 ▸ | 跟随系统 / 简体中文 / English |
 | 检查更新… | 手动检查 GitHub 是否有新版本 |
 | 启动时检查更新 | 勾选后启动时自动检查（默认关闭） |
-| 关于 TimeMachineEjector Encrypted 1.3.6 | 打开「关于」主窗口：查看应用图标/版本与完全磁盘访问权限状态，内含「权限检查」「运行自检…」「复制诊断信息」「项目主页」四个按钮（v1.3.3 起权限检查、自检与诊断信息已并入此窗口，不再单独占用菜单栏） |
+| 关于 TimeMachineEjector Encrypted 1.4.0 | 打开「关于」主窗口：查看应用图标/版本、完全磁盘访问权限与系统通知授权状态，内含「权限检查」「运行自检…」「复制诊断信息」「项目主页」四个按钮；系统通知被拒时额外显示引导提示与「打开通知设置」按钮（v1.3.3 起权限检查、自检与诊断信息已并入此窗口，不再单独占用菜单栏） |
 | 退出 | 退出应用（⌘Q） |
 
 ### 语言切换
@@ -148,13 +148,13 @@ open "tmejector://selfcheck"   # 运行自检
 
 ## 构建与测试
 
-需要 macOS 13 及以上、Xcode。bundle id 为 `com.blueanima.TimeMachineEjectorEncrypted`，显示名为 `TimeMachineEjector Encrypted`，版本 `1.3.6`（build 16）。
+需要 macOS 13 及以上、Xcode。bundle id 为 `com.blueanima.TimeMachineEjectorEncrypted`，显示名为 `TimeMachineEjector Encrypted`，版本 `1.4.0`（build 17）。
 
 ```sh
 # 构建
 xcodebuild -project TimeMachineEjector.xcodeproj -target TimeMachineEjector -configuration Debug build
 
-# 运行单元测试（256 项：解析、状态与文案双语、菜单栏图标状态、加密卷解锁与钥匙串值格式兼容、权限三态、迁移与持久化、失败引导、自检、通知、更新检查、URL scheme、CLI、性能缓存、进入时间机器入口、菜单栏精简与关于窗口、状态行合并与手动项按需显示、备份结束边沿兜底卸载、挂载即查到点并强制备份）
+# 运行单元测试（294 项：解析、状态与文案双语、菜单栏图标状态、加密卷解锁与钥匙串值格式兼容、权限三态、迁移与持久化、失败引导、自检、通知授权与引导、更新检查与失败重试、URL scheme、CLI、性能缓存、进入时间机器入口、菜单栏精简与关于窗口、状态行合并与手动项按需显示、备份结束边沿兜底卸载、每次外部挂载备份规则、refresh 计划与接线）
 xcodebuild -project TimeMachineEjector.xcodeproj -scheme TimeMachineEjector -configuration Debug test
 ```
 
@@ -190,7 +190,13 @@ xcrun xctest "build/Build/Products/Debug/TimeMachineEjector Encrypted.app/Conten
 v1.3.5 起除 `backupd` 的新备份通知外，还会在 `tmutil status` 从 Running=1 变为 Running=0 时触发一次边沿兜底卸载；两条路径共用同一幂等完成处理，不会重复卸载。若仍保持挂载，请确认未勾选「备份后保持挂载」「禁用自动卸载」，且卷未被其他进程占用（可查看「复制诊断信息」与系统日志）。
 
 **盘挂载后没有立刻开始备份？**
-v1.3.6 起挂载瞬间即检查是否到达系统自动备份间隔（如每天一次）；只有到点且已开启「自动备份」才会立刻强制发起 `tmutil startbackup`，未到点或关闭自动备份时不会启动。已挂载状态下到点也会主动发起；发起后若 60 秒内备份仍未启动，会重新卸载并记录「备份未开始」。
+v1.4.0 起每次外部挂载边沿都会立即强制发起 `tmutil startbackup`（10 分钟防抖，同一挂载会话只触发一次），只要系统「自动备份」开关开启；关闭自动备份时不会主动备份。新盘/无快照历史同样会触发。盘持续挂载超过 24 小时仍未备份时，仍会由 24 小时到点定时检查兜底发起；发起后若 60 秒内备份仍未启动，会重新卸载并记录「备份未开始」。本应用自挂载、手动解锁、进入时间机器与补录口令不会触发挂载备份。
+
+**收不到系统通知？**
+打开「关于」窗口查看「系统通知」状态行：若显示「系统通知：未授权」，说明应用内通知开关虽开启但系统已拒绝本应用通知，点击「打开通知设置」（或从菜单重新打开「系统通知」按提示）到「系统设置 → 通知」中允许本应用即可。诊断信息中也会显示对应状态（如 `Notification Authorization: denied`）。
+
+**检查更新失败后会自动重试吗？**
+自动检查（启动时检查更新）失败后会静默重试 1 次（延迟 10 秒），重试仍失败只记录日志、不打扰；手动「检查更新…」失败仍会弹出失败提示，不自动重试。
 
 **为什么需要先在 Finder 里「记住密码」？**
 应用不保存密码，也不弹密码输入框；它只读取登录钥匙串中由 Finder 写入的那条密码记录（若确实没有，可通过「输入卷密码…」补录）。首次访问该条目时 macOS 会弹权限请求，请选择「始终允许」授权给本应用，而不是 `/usr/bin/security`。
@@ -205,6 +211,16 @@ v1.3.6 起挂载瞬间即检查是否到达系统自动备份间隔（如每天�
 - 应用不收集遥测，也不含自动更新组件。
 
 ## 更新日志
+
+### v1.4.0 — 2026-12-31
+
+巡检改进（通知授权引导、接线层可测试性、每次外部挂载都备份、更新检查失败有限重试）：
+
+- **通知授权引导**：新增 `NotificationAuthorizationState` 与 `UserNotificationService.fetchAuthorizationState()`（仅非测试环境查询系统通知设置）；「关于」窗口新增系统通知授权状态行，与完全磁盘访问权限状态行并列，状态为 denied 时显示引导提示与「打开通知设置」按钮（深链 `x-apple.systempreferences:com.apple.Notifications-Settings.extension`，旧系统回退 `com.apple.preference.notifications`）；菜单从关到开切换「系统通知」时若系统授权为 denied，弹出提示并提供打开通知设置；诊断信息新增 `Notification Authorization` 行。启动时只查询状态、不弹窗。
+- **接线层可测试性**：新增 `BackupRefreshPlanner`（`BackupRefreshInput` / `BackupRefreshPlan` / `BackupRefreshPlanExecutor`），把 `refresh()` 末尾的完成处理边沿与挂载备份检查副作用抽成纯计划，AppDelegate 只按计划执行；新增 `MountBackupSessionTracker`、`BackupFlowDepth` 与可注入通知中心的 `MountObserverCoordinator`；补齐注册幂等、stop 移除、回调触发、流程深度屏蔽外部边沿、计划执行器接线契约等单测。
+- **每次外部挂载都备份**：外部挂载边沿到达即强制发起 `tmutil startbackup`（不带 `--auto`）；同一挂载会话只触发一次，10 分钟最短防抖（`ScheduledBackupPolicy.mountBackupDebounce`），尊重系统「自动备份」开关，新盘/无快照历史同样触发；保留 24 小时到点定时检查作为兜底，60 秒未启动仍重新卸载并记录「备份未开始」；本应用自挂载/手动解锁/进入时间机器/补录口令不触发。
+- **更新检查失败有限重试**：新增 `UpdateRetryPolicy`；自动检查失败后最多重试 1 次（延迟 10 秒，可随 `launchUpdateTask` 取消，受 `isCheckingUpdate` 防重入），重试仍失败则静默记日志；手动检查保持现有失败弹窗、不重试。
+- 版本升至 `1.4.0`（build 17），新增/更新单元测试，单元测试增至 294 项。
 
 ### v1.3.6 — 2026-12-30
 

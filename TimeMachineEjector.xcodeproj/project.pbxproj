@@ -55,6 +55,11 @@
 		5AA1C0DE000000000000013F /* BackupCompletionPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE000000000000013E /* BackupCompletionPolicy.swift */; };
 		5AA1C0DE0000000000000140 /* ScheduledBackupPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000141 /* ScheduledBackupPolicy.swift */; };
 		5AA1C0DE0000000000000142 /* V136MountBackupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000143 /* V136MountBackupTests.swift */; };
+		5AA1C0DE0000000000000145 /* BackupRefreshPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000144 /* BackupRefreshPlanner.swift */; };
+		5AA1C0DE0000000000000147 /* MountObserverCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000146 /* MountObserverCoordinator.swift */; };
+		5AA1C0DE0000000000000149 /* UpdateRetryPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE0000000000000148 /* UpdateRetryPolicy.swift */; };
+		5AA1C0DE000000000000014B /* V140NotificationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE000000000000014A /* V140NotificationTests.swift */; };
+		5AA1C0DE000000000000014D /* V140BackupFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AA1C0DE000000000000014C /* V140BackupFlowTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -128,6 +133,11 @@
 		5AA1C0DE000000000000013E /* BackupCompletionPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupCompletionPolicy.swift; sourceTree = "<group>"; };
 		5AA1C0DE0000000000000141 /* ScheduledBackupPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduledBackupPolicy.swift; sourceTree = "<group>"; };
 		5AA1C0DE0000000000000143 /* V136MountBackupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V136MountBackupTests.swift; sourceTree = "<group>"; };
+		5AA1C0DE0000000000000144 /* BackupRefreshPlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupRefreshPlanner.swift; sourceTree = "<group>"; };
+		5AA1C0DE0000000000000146 /* MountObserverCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MountObserverCoordinator.swift; sourceTree = "<group>"; };
+		5AA1C0DE0000000000000148 /* UpdateRetryPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateRetryPolicy.swift; sourceTree = "<group>"; };
+		5AA1C0DE000000000000014A /* V140NotificationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V140NotificationTests.swift; sourceTree = "<group>"; };
+		5AA1C0DE000000000000014C /* V140BackupFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V140BackupFlowTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -208,6 +218,9 @@
 				5AA1C0DE0000000000000136 /* MainMenuModel.swift */,
 				5AA1C0DE000000000000013E /* BackupCompletionPolicy.swift */,
 				5AA1C0DE0000000000000141 /* ScheduledBackupPolicy.swift */,
+				5AA1C0DE0000000000000144 /* BackupRefreshPlanner.swift */,
+				5AA1C0DE0000000000000146 /* MountObserverCoordinator.swift */,
+				5AA1C0DE0000000000000148 /* UpdateRetryPolicy.swift */,
 				5A30BF67270A08CC000A97E2 /* Assets.xcassets */,
 				5AA1C0DE0000000000000001 /* AppIcon.icon */,
 				5A30BF69270A08CC000A97E2 /* MainMenu.xib */,
@@ -233,6 +246,8 @@
 				5AA1C0DE000000000000013A /* V134MenuLayoutTests.swift */,
 				5AA1C0DE000000000000013C /* V135AutoEjectFallbackTests.swift */,
 				5AA1C0DE0000000000000143 /* V136MountBackupTests.swift */,
+				5AA1C0DE000000000000014A /* V140NotificationTests.swift */,
+				5AA1C0DE000000000000014C /* V140BackupFlowTests.swift */,
 			);
 			path = TimeMachineEjectorTests;
 			sourceTree = "<group>";
@@ -407,6 +422,9 @@
 				5AA1C0DE0000000000000137 /* MainMenuModel.swift in Sources */,
 				5AA1C0DE000000000000013F /* BackupCompletionPolicy.swift in Sources */,
 				5AA1C0DE0000000000000140 /* ScheduledBackupPolicy.swift in Sources */,
+				5AA1C0DE0000000000000145 /* BackupRefreshPlanner.swift in Sources */,
+				5AA1C0DE0000000000000147 /* MountObserverCoordinator.swift in Sources */,
+				5AA1C0DE0000000000000149 /* UpdateRetryPolicy.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -427,6 +445,8 @@
 				5AA1C0DE000000000000013B /* V134MenuLayoutTests.swift in Sources */,
 				5AA1C0DE000000000000013D /* V135AutoEjectFallbackTests.swift in Sources */,
 				5AA1C0DE0000000000000142 /* V136MountBackupTests.swift in Sources */,
+				5AA1C0DE000000000000014B /* V140NotificationTests.swift in Sources */,
+				5AA1C0DE000000000000014D /* V140BackupFlowTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -589,7 +609,7 @@
 				CODE_SIGN_ENTITLEMENTS = TimeMachineEjector/TimeMachineEjector.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_TEAM = RM386Z2XCL;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -603,7 +623,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.3.6;
+				MARKETING_VERSION = 1.4.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blueanima.TimeMachineEjectorEncrypted;
 				PRODUCT_MODULE_NAME = TimeMachineEjector;
 				PRODUCT_NAME = "TimeMachineEjector Encrypted";
@@ -620,7 +640,7 @@
 				CODE_SIGN_ENTITLEMENTS = TimeMachineEjector/TimeMachineEjector.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_TEAM = RM386Z2XCL;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -634,7 +654,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.3.6;
+				MARKETING_VERSION = 1.4.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blueanima.TimeMachineEjectorEncrypted;
 				PRODUCT_MODULE_NAME = TimeMachineEjector;
 				PRODUCT_NAME = "TimeMachineEjector Encrypted";
@@ -650,7 +670,7 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_TEAM = RM386Z2XCL;
 				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -659,7 +679,7 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
-				MARKETING_VERSION = 1.3.6;
+				MARKETING_VERSION = 1.4.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blueanima.TimeMachineEjectorEncryptedTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -675,7 +695,7 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_TEAM = RM386Z2XCL;
 				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -684,7 +704,7 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
-				MARKETING_VERSION = 1.3.6;
+				MARKETING_VERSION = 1.4.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blueanima.TimeMachineEjectorEncryptedTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -699,7 +719,7 @@
 				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_TEAM = RM386Z2XCL;
 				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -707,7 +727,7 @@
 					"@executable_path/../Frameworks",
 					"@loader_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.3.6;
+				MARKETING_VERSION = 1.4.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blueanima.TimeMachineEjectorEncryptedUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -722,7 +742,7 @@
 				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_TEAM = RM386Z2XCL;
 				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -730,7 +750,7 @@
 					"@executable_path/../Frameworks",
 					"@loader_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.3.6;
+				MARKETING_VERSION = 1.4.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blueanima.TimeMachineEjectorEncryptedUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;

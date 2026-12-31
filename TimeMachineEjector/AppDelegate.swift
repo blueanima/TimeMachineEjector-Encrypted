@@ -81,13 +81,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var scheduledBackupAttemptDate: Date?
     /// v1.3.6：上一次 refresh 观测到的磁盘状态，用于检测外部挂载边沿；nil 表示尚未建立基线。
     private var lastObservedDiskStatus: BackupDiskStatus?
-    /// v1.3.6：本应用备份流程（含定时检查的 60s 兜底）的嵌套深度，> 0 时嵌套 refresh 的自挂载不算外部边沿。
-    private var appBackupFlowDepth = 0
-    private var isStartingBackupByApp: Bool { appBackupFlowDepth > 0 }
+    /// v1.4.0：本应用备份流程（含定时检查的 60s 兜底、手动解锁、进入时间机器、补录口令）的嵌套深度。
+    private let backupFlow = BackupFlowDepth()
+    private var isStartingBackupByApp: Bool { backupFlow.isActive }
+    /// v1.4.0：当前挂载会话的备份处理状态（每次外部挂载只触发一次，卸载后结束会话）。
+    private var mountBackupSession = MountBackupSessionTracker()
+    /// v1.4.0：refresh() 末尾副作用的执行器（计划由 BackupRefreshPlanner 纯逻辑计算）。
+    private lazy var refreshPlanExecutor: BackupRefreshPlanExecutor = {
+        let executor = BackupRefreshPlanExecutor()
+        executor.handleBackupFinish = { [weak self] wasBackupRunningBeforeUpdate, isRunning in
+            guard let self else { return }
+            // 优先使用 BackupMonitor 记住的 MachineStorePath，否则用主目的地挂载点 / 当前卷挂载点。
+            let fallbackPath = self.lastBackupMachineStorePath
+                ?? self.destination?.mountPoint
+                ?? self.currentVolume?.mountPoint
+            await self.handleBackupFinished(
+                path: fallbackPath ?? "",
+                isRunning: isRunning,
+                wasBackupRunningBeforeUpdate: wasBackupRunningBeforeUpdate,
+                source: .runningEdge
+            )
+        }
+        executor.dispatchMountCheck = { [weak self] in
+            guard let self else { return }
+            AppLogger.notice("External mount edge detected; checking scheduled backup immediately")
+            await self.startScheduledBackupIfDue(trigger: .mount)
+        }
+        executor.canDispatchMountCheck = { [weak self] in
+            guard let self else { return false }
+            // 完成处理触发的嵌套 refresh() 可能已改变观测状态，此时放弃本次派发，避免备份刚结束就重入。
+            return self.lastObservedDiskStatus == self.diskStatus
+        }
+        return executor
+    }()
     private var scheduleTask: Task<Void, Never>?
     private var wakeObserver: NSObjectProtocol?
-    /// v1.3.6：外部卷挂载通知观察者，用于挂载瞬间即刻 refresh() 并进入挂载边沿检测。
-    private var mountObserver: NSObjectProtocol?
+    /// v1.4.0：外部卷挂载通知协调器（幂等注册/移除、回调触发 refresh，可单测）。
+    private var mountObserverCoordinator: MountObserverCoordinator?
+    /// v1.4.0：最近查询到的系统通知授权状态，供「关于」窗口与诊断信息使用。
+    private var notificationAuthorizationState: NotificationAuthorizationState = .unknown
     // 完全磁盘访问权限状态与引导窗口
     private var fullDiskAccessStatus: FullDiskAccessStatus = .unknown
     private var permissionController: PermissionWindowController?
@@ -168,6 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         start()
         observePermissionEvents()
         checkFullDiskAccessOnLaunch()
+        refreshNotificationAuthorizationState()
         scheduleUpdateCheckOnLaunch()
     }
 
@@ -186,6 +219,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 应用退出时注销权限返回监听的观察者与定时器，避免泄漏。
     func applicationWillTerminate(_ notification: Notification) {
         permissionReturnWatcher?.stop()
+        mountObserverCoordinator?.stop()
+        mountObserverCoordinator = nil
     }
 
     private func handleDeepLink(_ command: DeepLinkCommand) {
@@ -221,16 +256,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // v1.3.6：外部卷挂载时立即 refresh()，由挂载边沿检测即刻判断是否需要强制备份。
         // 5 分钟定时检查的前置 refresh() 保留为通知漏发时的兜底；测试环境不注册真实挂载观察。
-        if !isRunningTests, mountObserver == nil {
-            mountObserver = NSWorkspace.shared.notificationCenter.addObserver(
-                forName: NSWorkspace.didMountNotification,
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
+        if !isRunningTests, mountObserverCoordinator == nil {
+            let coordinator = MountObserverCoordinator { [weak self] in
                 Task { [weak self] in
                     await self?.refresh()
                 }
             }
+            coordinator.start()
+            mountObserverCoordinator = coordinator
         }
 
         guard !Settings.isDisabled else { return }
@@ -253,10 +286,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func stop() {
         backupMonitor.stop()
         stopSchedule()
-        if let mountObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(mountObserver)
-        }
-        mountObserver = nil
+        mountObserverCoordinator?.stop()
+        mountObserverCoordinator = nil
         endBackupActivity()
     }
 
@@ -520,13 +551,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 clearFailure()
             }
         }
-        // 必须在更新 wasBackupRunning 之前捕获边沿并保存旧值，供下方 handleBackupFinished 使用；
+        // 必须在更新 wasBackupRunning 之前捕获旧值，供 BackupRefreshPlanner / handleBackupFinished 使用；
         // 随后 eject() 内的嵌套 refresh() 不会重复触发。
         let wasBackupRunningBeforeUpdate = wasBackupRunning
-        let shouldHandleBackupFinish = BackupCompletionPolicy.isRunningEdge(
-            wasBackupRunning: wasBackupRunningBeforeUpdate,
-            isRunning: isRunning
-        )
         wasBackupRunning = isRunning
         let isStartingBackup = backupRequestDate.map { Date.now.timeIntervalSince($0) < Self.backupStartTimeout } ?? false
         self.destination = destination
@@ -543,18 +570,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             isStartingBackup: isStartingBackup,
             lastProgress: diskStatus.progress
         )
-        let shouldCheckScheduledBackupOnMount = currentSchedule.map { schedule in
-            ScheduledBackupPolicy.shouldCheckOnMount(
-                previousDiskStatus: previousDiskStatus,
-                currentDiskStatus: diskStatus,
-                isStartingBackupByApp: isStartingBackupByApp,
-                isDue: ScheduledBackupPolicy.isDue(
-                    schedule: schedule,
-                    at: .now,
-                    lastAttempt: scheduledBackupAttemptDate
-                )
-            )
-        } ?? false
+        // v1.4.0：refresh() 末尾要执行的副作用由 BackupRefreshPlanner 纯逻辑统一计算
+        // （运行→结束边沿兜底完成处理 + 外部挂载边沿备份检查），AppDelegate 只按计划执行。
+        let refreshPlan = BackupRefreshPlanner.plan(BackupRefreshInput(
+            wasBackupRunningBeforeUpdate: wasBackupRunningBeforeUpdate,
+            isRunning: isRunning,
+            previousDiskStatus: previousDiskStatus,
+            currentDiskStatus: diskStatus,
+            isStartingBackupByApp: isStartingBackupByApp,
+            schedule: currentSchedule,
+            lastAttempt: scheduledBackupAttemptDate,
+            now: .now,
+            mountSession: mountBackupSession
+        ))
+        mountBackupSession = refreshPlan.mountSession
         lastObservedDiskStatus = diskStatus
         await refreshOtherDestinations(destinations)
         applyStatusTitles()
@@ -562,25 +591,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshUntilBackupFinishes()
         // 重新校验已打开菜单中各菜单项的有效状态
         statusItem.menu?.update()
-        // v1.3.5：backupd 未发出 NewSystemBackupAvailable 通知时的兜底自动卸载。
-        // 优先使用 BackupMonitor 记住的 MachineStorePath，否则用主目的地挂载点 / 当前卷挂载点。
-        if shouldHandleBackupFinish {
-            let fallbackPath = lastBackupMachineStorePath
-                ?? destination?.mountPoint
-                ?? currentVolume?.mountPoint
-            await handleBackupFinished(
-                path: fallbackPath ?? "",
-                isRunning: isRunning,
-                wasBackupRunningBeforeUpdate: wasBackupRunningBeforeUpdate,
-                source: .runningEdge
-            )
-        }
-        // v1.3.6：外部盘挂载瞬间立即检查是否到点（不等 5 分钟定时轮询）。
-        // 若上方完成处理已触发嵌套 refresh() 改变了观测状态，则放弃本次派发，避免备份刚结束就重入。
-        if shouldCheckScheduledBackupOnMount, lastObservedDiskStatus == diskStatus {
-            AppLogger.notice("External mount edge detected; checking scheduled backup immediately")
-            await startScheduledBackupIfDue(trigger: .mount)
-        }
+        await refreshPlanExecutor.execute(
+            refreshPlan,
+            wasBackupRunningBeforeUpdate: wasBackupRunningBeforeUpdate,
+            isRunning: isRunning
+        )
     }
 
     /// 刷新附加备份目的地的快照并按需重建「其他备份卷」子菜单（签名变化时才重建，避免闪烁）。
@@ -821,11 +836,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .keepMounted(let keptPath):
             // 置位后再刷新/通知，避免后续路径重复处理。
             backupCompletionHandled = true
+            // v1.4.0：备份已处理，本次挂载会话不再重复触发挂载备份（keepMounted 也不循环）。
+            mountBackupSession.markHandled()
             await refresh()
             Logger.app.notice("Backup finished; keeping \(keptPath, privacy: .public) mounted")
             notifyBackupFinished(keptMounted: true)
         case .eject(let ejectPath):
             backupCompletionHandled = true
+            mountBackupSession.markHandled()
             if source == .runningEdge {
                 Logger.app.notice("Backup ended without notification; running-edge fallback for \(ejectPath, privacy: .public)")
             }
@@ -853,8 +871,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startBackup(isAutomatic: Bool) async -> Bool {
         guard let destination, diskStatus.canStartBackup else { return false }
         // v1.3.6：标记本应用发起的备份流程，期间嵌套 refresh() 观察到的挂载是自挂载，不算外部挂载边沿。
-        appBackupFlowDepth += 1
-        defer { appBackupFlowDepth -= 1 }
+        backupFlow.enter()
+        defer { backupFlow.leave() }
         let needsMount = diskStatus == .ejected
         backupRequestDate = .now
         await refresh()
@@ -889,7 +907,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Logger.app.notice("Starting backup to \(destination.name, privacy: .public)")
         didFailToEject = false
         let started = await TimeMachine.startBackup(isAutomatic: isAutomatic)
-        if !started {
+        if started {
+            // v1.4.0：本次挂载会话已触发备份，不再重复触发挂载边沿备份。
+            mountBackupSession.markHandled()
+        } else {
             recordFailure(.backupStartFailed)
         }
         await refresh()
@@ -906,8 +927,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         // 覆盖整个定时路径（含 60s 兜底卸载）：期间的嵌套 refresh 不把自挂载/启动态当外部边沿。
-        appBackupFlowDepth += 1
-        defer { appBackupFlowDepth -= 1 }
+        backupFlow.enter()
+        defer { backupFlow.leave() }
         await refresh()
         // 备份中、启动中、未连接、无目的地均跳过；已挂载与已卸载（含卸载失败）都允许到点主动发起
         guard let destination, ScheduledBackupPolicy.canCheckSchedule(diskStatus) else {
@@ -917,12 +938,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let schedule = TimeMachine.schedule(for: destination.id)
         let lastBackup = schedule.lastBackupDate?.description ?? "unknown"
         let lastAttempt = scheduledBackupAttemptDate?.description ?? "none"
-        guard ScheduledBackupPolicy.isDue(schedule: schedule, at: .now, lastAttempt: scheduledBackupAttemptDate) else {
-            Logger.app.notice("Scheduled backup check (\(triggerName, privacy: .public)): not due (automatic: \(schedule.isAutomatic), interval: \(schedule.interval)s, last backup: \(lastBackup, privacy: .public), last attempt: \(lastAttempt, privacy: .public))")
+        if trigger == .mount {
+            // v1.4.0：同一挂载会话只触发一次（已由档期/备份处理过则跳过）。
+            guard mountBackupSession.isPending else {
+                Logger.app.notice("Scheduled backup check (mount) skipped: mount session already handled")
+                return
+            }
+        }
+        let isDue: Bool
+        switch trigger {
+        case .mount:
+            // v1.4.0：每次外部挂载都备份——系统自动备份开启、会话未处理、距上次备份/尝试 ≥ 10 分钟。
+            isDue = ScheduledBackupPolicy.isMountBackupDue(
+                schedule: schedule,
+                at: .now,
+                lastAttempt: scheduledBackupAttemptDate
+            )
+        case .launch, .timer, .wake:
+            // 原有 24h 到点定时检查作为兜底。
+            isDue = ScheduledBackupPolicy.isDue(
+                schedule: schedule,
+                at: .now,
+                lastAttempt: scheduledBackupAttemptDate
+            )
+        }
+        guard isDue else {
+            Logger.app.notice("Scheduled backup check (\(triggerName, privacy: .public)): not due (automatic: \(schedule.isAutomatic), interval: \(schedule.interval)s, debounce: \(Int(ScheduledBackupPolicy.mountBackupDebounce))s, last backup: \(lastBackup, privacy: .public), last attempt: \(lastAttempt, privacy: .public))")
             return
         }
         Logger.app.notice("Scheduled backup check (\(triggerName, privacy: .public)): due (interval: \(schedule.interval)s, last backup: \(lastBackup, privacy: .public), last attempt: \(lastAttempt, privacy: .public))")
         scheduledBackupAttemptDate = .now
+        // v1.4.0：已触发备份，标记本次挂载会话已处理。
+        mountBackupSession.markHandled()
         let mode = ScheduledBackupPolicy.startMode(for: trigger)
         await startBackup(isAutomatic: ScheduledBackupPolicy.usesAutomaticFlag(mode))
         Logger.app.notice("Scheduled backup requested (mode: \(mode == .forced ? "forced" : "auto", privacy: .public)). Disk status is \(String(describing: self.diskStatus), privacy: .public)")
@@ -951,8 +998,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func unlockCurrentVolume() async {
         // 手动解锁只挂载、不启动备份；抬高深度以覆盖末尾 refresh()，避免自挂载被当成外部挂载边沿。
-        appBackupFlowDepth += 1
-        defer { appBackupFlowDepth -= 1 }
+        backupFlow.enter()
+        defer { backupFlow.leave() }
         guard let destination else { return }
         guard let uuid = Settings.volumeUUIDs[destination.id], !uuid.isEmpty else {
             recordFailure(.volumeUUIDUnknown)
@@ -981,8 +1028,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 所有显式解锁挂载（手动解锁、进入 Time Machine、其他备份卷）都经此入口；
         // 覆盖 diskutil mount 及调用方后续 refresh()，使其不被误判为外部盘挂载边沿。
         // 外部盘物理插入不经过本方法，因此不会受影响。
-        appBackupFlowDepth += 1
-        defer { appBackupFlowDepth -= 1 }
+        backupFlow.enter()
+        defer { backupFlow.leave() }
         if let failure = await Disk.mountResult(uuid) {
             recordFailure(failure.failureCode)
             if presentPassphraseOnMissing, failure == .keychainEntryMissing || failure == .keychainEntryUnreadable {
@@ -1021,8 +1068,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 校验并保存补录的口令。口令只以字节形式在内存中流转，绝不写日志。
     private func submitPassphrase(_ passphrase: String) async -> PassphraseSubmitResult {
         // 口令补录解锁成功后会挂载卷并 refresh()，同样属于应用发起的挂载而非外部插入。
-        appBackupFlowDepth += 1
-        defer { appBackupFlowDepth -= 1 }
+        backupFlow.enter()
+        defer { backupFlow.leave() }
         guard let pending = pendingUnlock else { return .failed }
         guard let passphraseData = passphrase.data(using: .utf8), !passphraseData.isEmpty else {
             return .incorrect
@@ -1174,6 +1221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         input.latestBackup = schedule?.lastBackupDate
         input.staleDays = staleDays
         input.lastFailure = lastFailure
+        input.notificationAuthorization = notificationAuthorizationState
         input.logs = AppLogger.recentMessages()
         return DiagnosticsReport.make(input)
     }
@@ -1210,41 +1258,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let l10n = L10n.current
         let versionString = appVersion.isEmpty ? "0.0.0" : appVersion
         let current = SemanticVersion(versionString) ?? SemanticVersion(major: 0, minor: 0, patch: 0)
-        let result = await UpdateChecker.check(current: current)
-        switch result {
-        case .updateAvailable(let latest, let url):
-            availableUpdateVersion = latest
-            availableUpdateURL = url
-            applyLocalization()
-            if manual {
-                presentAlert(
-                    title: l10n.updateAlertTitle(version: latest.description),
-                    message: l10n.updateAlertMessage(notes: nil),
-                    primaryTitle: l10n.openReleasePage,
-                    primaryAction: { NSWorkspace.shared.open(url) }
-                )
-            } else if Settings.notificationsEnabled {
-                notificationService()?.post(
-                    id: "update-available",
-                    title: l10n.updateAvailableNotificationTitle,
-                    body: l10n.updateAvailableNotificationBody(version: latest.description),
-                    userInfo: ["open": "update"]
-                )
-            }
-        case .upToDate(let version):
-            if manual {
-                presentAlert(
-                    title: l10n.upToDateAlertTitle,
-                    message: l10n.updateUpToDateMessage(version: version.description)
-                )
-            }
-        case .failed(let message):
-            AppLogger.error("Update check failed: \(message)")
-            if manual {
-                presentAlert(
-                    title: l10n.updateFailedAlertTitle,
-                    message: l10n.updateFailedMessage(reason: message)
-                )
+        var retriesDone = 0
+        while !Task.isCancelled {
+            let result = await UpdateChecker.check(current: current)
+            switch result {
+            case .updateAvailable(let latest, let url):
+                availableUpdateVersion = latest
+                availableUpdateURL = url
+                applyLocalization()
+                if manual {
+                    presentAlert(
+                        title: l10n.updateAlertTitle(version: latest.description),
+                        message: l10n.updateAlertMessage(notes: nil),
+                        primaryTitle: l10n.openReleasePage,
+                        primaryAction: { NSWorkspace.shared.open(url) }
+                    )
+                } else if Settings.notificationsEnabled {
+                    notificationService()?.post(
+                        id: "update-available",
+                        title: l10n.updateAvailableNotificationTitle,
+                        body: l10n.updateAvailableNotificationBody(version: latest.description),
+                        userInfo: ["open": "update"]
+                    )
+                }
+                return
+            case .upToDate(let version):
+                if manual {
+                    presentAlert(
+                        title: l10n.upToDateAlertTitle,
+                        message: l10n.updateUpToDateMessage(version: version.description)
+                    )
+                }
+                return
+            case .failed(let message):
+                AppLogger.error("Update check failed: \(message)")
+                if manual {
+                    presentAlert(
+                        title: l10n.updateFailedAlertTitle,
+                        message: l10n.updateFailedMessage(reason: message)
+                    )
+                    return
+                }
+                // v1.4.0：自动检查失败最多重试 1 次（延迟 10 秒）；重试仍失败则静默记日志。
+                guard UpdateRetryPolicy.shouldRetry(manual: manual, retriesAlreadyDone: retriesDone) else {
+                    return
+                }
+                retriesDone += 1
+                AppLogger.notice("Retrying update check in \(Int(UpdateRetryPolicy.retryDelaySeconds))s (retry \(retriesDone))")
+                do {
+                    try await Task.sleep(for: UpdateRetryPolicy.retryDelay)
+                } catch {
+                    // launchUpdateTask 取消时中断重试
+                    return
+                }
             }
         }
     }
@@ -1408,6 +1474,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 updateFullDiskAccess(promptIfNeeded: false)
+                // 从系统设置打开/关闭通知后返回应用，同步刷新通知授权状态。
+                refreshNotificationAuthorizationState()
             }
         }
         permissionDeniedObserver = NotificationCenter.default.addObserver(
@@ -1446,6 +1514,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         guard promptIfNeeded, status == .denied, !Settings.suppressFullDiskAccessPrompt else { return }
         showPermissionWindow(showsLater: true)
+    }
+
+    // MARK: - 系统通知授权状态（v1.4.0）
+
+    /// 异步查询系统通知授权状态并更新「关于」窗口与诊断信息；不阻塞主线程 UI 或测试。
+    /// - Parameter presentAlertIfDenied: 为 true 且查询结果为 denied 时，弹出提示并提供「打开通知设置」。
+    private func refreshNotificationAuthorizationState(presentAlertIfDenied: Bool = false) {
+        guard !isRunningTests else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            let state = await self.notificationService()?.fetchAuthorizationState() ?? .unknown
+            self.notificationAuthorizationState = state
+            self.aboutController?.updateNotifications(state)
+            if presentAlertIfDenied, state == .denied {
+                self.presentNotificationDeniedAlert()
+            }
+        }
+    }
+
+    /// 系统通知被拒时的提示：说明原因并提供「打开通知设置」按钮。
+    private func presentNotificationDeniedAlert() {
+        guard !isRunningTests else { return }
+        let l10n = L10n.current
+        presentAlert(
+            title: l10n.notificationDeniedAlertTitle,
+            message: l10n.notificationDeniedAlertMessage(appName: appName),
+            primaryTitle: l10n.openNotificationSettings,
+            primaryAction: { [weak self] in
+                self?.openNotificationSettings()
+            }
+        )
+    }
+
+    /// 打开「系统设置 → 通知」，新系统优先，旧系统回退。
+    private func openNotificationSettings() {
+        for string in NotificationSettingsLink.urls {
+            guard let url = URL(string: string) else { continue }
+            if NSWorkspace.shared.open(url) {
+                return
+            }
+        }
+        AppLogger.error("Couldn't open System Settings for Notifications")
     }
 
     /// 打开权限引导窗口；`showsLater` 为 true 表示启动自动弹出（第三个按钮显示「稍后」）。
@@ -1548,8 +1658,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 实测备份卷未挂载时 Time Machine.app 不显示界面（进程随即退出），所以必须先确保挂载。
     private func enterTimeMachineFlow() async {
         // 覆盖解锁挂载与解锁闭包内的 refresh()；仅打开浏览界面不应触发定时/挂载备份。
-        appBackupFlowDepth += 1
-        defer { appBackupFlowDepth -= 1 }
+        backupFlow.enter()
+        defer { backupFlow.leave() }
         let plan = EnterTimeMachine.plan(enterTimeMachineContext)
         let outcome = await EnterTimeMachine.perform(
             plan: plan,
@@ -1627,8 +1737,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { [weak self] in
             guard let self else { return }
             // 覆盖 performUnlock 与其后的 refresh()，避免手动解锁其它备份卷触发挂载边沿检查。
-            appBackupFlowDepth += 1
-            defer { appBackupFlowDepth -= 1 }
+            backupFlow.enter()
+            defer { backupFlow.leave() }
             await performUnlock(
                 uuid: uuid,
                 destinationID: destinationID,
@@ -1648,9 +1758,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func toggleNotifications(_ sender: NSMenuItem) {
         Settings.notificationsEnabled.toggle()
         sender.state = Settings.notificationsEnabled ? .on : .off
-        if Settings.notificationsEnabled {
-            notificationService()?.requestAuthorizationIfNeeded()
-        }
+        guard Settings.notificationsEnabled else { return }
+        notificationService()?.requestAuthorizationIfNeeded()
+        // v1.4.0：系统授权为 denied 时提示用户到系统设置开启（仅切换为开时提示，不每次启动弹窗）。
+        refreshNotificationAuthorizationState(presentAlertIfDenied: true)
     }
 
     @objc private func toggleCheckUpdatesOnLaunch(_ sender: NSMenuItem) {
@@ -1705,12 +1816,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.onOpenGitHub = { [weak self] in
             self?.openGitHub(nil)
         }
+        controller.onOpenNotificationSettings = { [weak self] in
+            self?.openNotificationSettings()
+        }
         controller.onClose = { [weak self] in
             self?.aboutController = nil
         }
         aboutController = controller
         controller.update(status: fullDiskAccessStatus)
+        controller.updateNotifications(notificationAuthorizationState)
         controller.refreshLocalization()
+        refreshNotificationAuthorizationState()
         NSApp.activate(ignoringOtherApps: true)
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)

@@ -30,6 +30,8 @@ enum DiagnosticsReport {
         var staleDays: Int?
         var lastFailure: BackupFailure?
         var logs: [String] = []
+        /// v1.4.0：系统通知授权状态（与应用内通知开关独立，便于排查「开关开着但系统已拒绝」）。
+        var notificationAuthorization: NotificationAuthorizationState = .unknown
     }
 
     static func make(_ input: Input) -> String {
@@ -46,6 +48,7 @@ enum DiagnosticsReport {
         lines.append("Keep Mounted After Backup: \(input.keepMountedAfterBackup)")
         lines.append("Launch at Login: \(input.launchAtLogin)")
         lines.append("Notifications: \(input.notificationsEnabled)")
+        lines.append("Notification Authorization: \(input.notificationAuthorization.logName)")
         lines.append("Full Disk Access: \(input.fda.logName)")
         lines.append("Destinations: \(input.destinationsCount)")
         lines.append("Active Destination: \(input.activeDestinationName ?? "none")")

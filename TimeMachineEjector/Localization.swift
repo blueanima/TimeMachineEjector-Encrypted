@@ -182,6 +182,52 @@ struct L10n: Equatable {
         pick("已复制到剪贴板", "Copied to Clipboard")
     }
 
+    // MARK: - 关于窗口：系统通知授权状态（v1.4.0）
+
+    /// 「关于」窗口中的通知授权状态行，与完全磁盘访问权限状态行并列。
+    func notificationStatusText(_ state: NotificationAuthorizationState) -> String {
+        switch state {
+        case .authorized:
+            pick("系统通知：已授权", "Notifications: Authorized")
+        case .denied:
+            pick("系统通知：未授权", "Notifications: Not Authorized")
+        case .notDetermined:
+            pick("系统通知：尚未请求", "Notifications: Not Requested Yet")
+        case .provisional:
+            pick("系统通知：临时允许", "Notifications: Provisional")
+        case .ephemeral:
+            pick("系统通知：临时授权", "Notifications: Ephemeral")
+        case .unknown:
+            pick("系统通知：未知（无法检测）", "Notifications: Unknown (Could Not Detect)")
+        }
+    }
+
+    /// 系统通知被拒时的引导提示（仅在 denied 状态展示）。
+    var notificationDeniedHint: String {
+        pick(
+            "系统通知已被关闭：请到「系统设置 → 通知」中允许本应用发送通知。",
+            "Notifications are turned off. Allow this app in System Settings → Notifications."
+        )
+    }
+
+    /// 「打开通知设置」按钮文案。
+    var openNotificationSettings: String {
+        pick("打开通知设置", "Open Notification Settings")
+    }
+
+    /// 菜单中从关到开切换系统通知、但系统授权为 denied 时的提示标题。
+    var notificationDeniedAlertTitle: String {
+        pick("系统通知未授权", "Notifications Are Not Allowed")
+    }
+
+    /// 菜单中从关到开切换系统通知、但系统授权为 denied 时的提示正文。
+    func notificationDeniedAlertMessage(appName: String) -> String {
+        pick(
+            "「\(appName)」的系统通知已在系统设置中关闭。请到「系统设置 → 通知」中开启，才能收到备份完成与失败提醒。",
+            "Notifications for \(appName) are turned off in System Settings. Turn them on in System Settings → Notifications to receive backup finished and failure alerts."
+        )
+    }
+
     func quit(appName: String) -> String {
         isChinese ? "退出 \(appName)" : "Quit \(appName)"
     }

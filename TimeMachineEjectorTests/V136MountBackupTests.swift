@@ -3,6 +3,8 @@
 //  TimeMachineEjectorTests
 //
 //  v1.3.6 快速模式：挂载边沿即查到点并强制备份的纯逻辑单测。
+//  v1.4.0：更新为「每次外部挂载都备份」规则（10 分钟防抖 + 挂载会话 + 自动备份开关），
+//  保留 24h 定时兜底与完成处理接线契约测试。
 //  不实例化 AppDelegate、不调用 diskutil/tmutil、不触碰真实磁盘与钥匙串。
 //
 
@@ -44,6 +46,13 @@ final class V136MountBackupTests: XCTestCase {
         )
     }
 
+    /// 新开启、未处理的挂载会话。
+    private func pendingSession() -> MountBackupSessionTracker {
+        var session = MountBackupSessionTracker()
+        session.openSession()
+        return session
+    }
+
     // MARK: - 状态分类与守卫
 
     func testIsMountedIncludesConnectedAndEjectFailedOnly() {
@@ -78,7 +87,7 @@ final class V136MountBackupTests: XCTestCase {
                     previousDiskStatus: .ejected,
                     currentDiskStatus: item.status,
                     isStartingBackupByApp: false,
-                    isDue: true
+                    session: pendingSession()
                 ),
                 "status: \(item.status)"
             )
@@ -92,7 +101,7 @@ final class V136MountBackupTests: XCTestCase {
                     previousDiskStatus: .ejected,
                     currentDiskStatus: item.status,
                     isStartingBackupByApp: false,
-                    isDue: true
+                    session: pendingSession()
                 ),
                 "status: \(item.status)"
             )
@@ -103,7 +112,7 @@ final class V136MountBackupTests: XCTestCase {
                 previousDiskStatus: .notConnected,
                 currentDiskStatus: .ejected,
                 isStartingBackupByApp: false,
-                isDue: true
+                session: pendingSession()
             )
         )
     }
@@ -128,7 +137,7 @@ final class V136MountBackupTests: XCTestCase {
                         previousDiskStatus: from.status,
                         currentDiskStatus: to.status,
                         isStartingBackupByApp: false,
-                        isDue: true
+                        session: pendingSession()
                     ),
                     "\(from.status) -> \(to.status)"
                 )
@@ -142,7 +151,7 @@ final class V136MountBackupTests: XCTestCase {
                 previousDiskStatus: .connected,
                 currentDiskStatus: .connected,
                 isStartingBackupByApp: false,
-                isDue: true
+                session: pendingSession()
             )
         )
         XCTAssertFalse(
@@ -150,7 +159,7 @@ final class V136MountBackupTests: XCTestCase {
                 previousDiskStatus: .ejectFailed,
                 currentDiskStatus: .connected,
                 isStartingBackupByApp: false,
-                isDue: true
+                session: pendingSession()
             )
         )
     }
@@ -161,7 +170,7 @@ final class V136MountBackupTests: XCTestCase {
                 previousDiskStatus: .connected,
                 currentDiskStatus: .ejected,
                 isStartingBackupByApp: false,
-                isDue: true
+                session: pendingSession()
             )
         )
         XCTAssertFalse(
@@ -169,7 +178,7 @@ final class V136MountBackupTests: XCTestCase {
                 previousDiskStatus: .connected,
                 currentDiskStatus: .notConnected,
                 isStartingBackupByApp: false,
-                isDue: true
+                session: pendingSession()
             )
         )
     }
@@ -180,30 +189,137 @@ final class V136MountBackupTests: XCTestCase {
                 previousDiskStatus: nil,
                 currentDiskStatus: .connected,
                 isStartingBackupByApp: false,
-                isDue: true
+                session: pendingSession()
             )
         )
     }
 
-    func testNotDueSuppressesMountEdgeEvenOnRealTransition() {
-        let cases: [TimeMachine.Schedule] = [
-            // 未到点
-            schedule(interval: 86_400, lastBackupDate: now.addingTimeInterval(-3_600)),
-            // 自动备份关闭
-            schedule(isAutomatic: false, interval: 86_400, lastBackupDate: now.addingTimeInterval(-200_000)),
-            // 无上次备份时间（可能未读到配置，不擅自启动）
-            schedule(interval: 86_400, lastBackupDate: nil),
-        ]
-        for item in cases {
-            XCTAssertFalse(
-                ScheduledBackupPolicy.shouldCheckOnMount(
-                    previousDiskStatus: .ejected,
-                    currentDiskStatus: .connected,
-                    isStartingBackupByApp: false,
-                    isDue: ScheduledBackupPolicy.isDue(schedule: item, at: now, lastAttempt: nil)
-                )
+    // MARK: - v1.4.0：每次外部挂载都备份（10 分钟防抖 + 自动备份开关）
+
+    func testMountBackupRequiresAutomaticBackupEnabledAndDebounceElapsed() {
+        XCTAssertEqual(ScheduledBackupPolicy.mountBackupDebounce, 10 * 60)
+
+        // 系统自动备份关闭：即使距离上次备份很久也不主动备份
+        XCTAssertFalse(
+            ScheduledBackupPolicy.isMountBackupDue(
+                schedule: schedule(isAutomatic: false, lastBackupDate: now.addingTimeInterval(-200_000)),
+                at: now,
+                lastAttempt: nil
             )
-        }
+        )
+        // 距上次备份 9 分钟：防抖未满，不触发
+        XCTAssertFalse(
+            ScheduledBackupPolicy.isMountBackupDue(
+                schedule: schedule(lastBackupDate: now.addingTimeInterval(-9 * 60)),
+                at: now,
+                lastAttempt: nil
+            )
+        )
+        // 距上次备份刚好 10 分钟：触发
+        XCTAssertTrue(
+            ScheduledBackupPolicy.isMountBackupDue(
+                schedule: schedule(lastBackupDate: now.addingTimeInterval(-10 * 60)),
+                at: now,
+                lastAttempt: nil
+            )
+        )
+        // 白天插盘、距上次备份仅 1 小时（未满 24h）：v1.4.0 起仍触发
+        XCTAssertTrue(
+            ScheduledBackupPolicy.isMountBackupDue(
+                schedule: schedule(lastBackupDate: now.addingTimeInterval(-3_600)),
+                at: now,
+                lastAttempt: nil
+            )
+        )
+        // 距上次尝试 5 分钟：防抖未满
+        XCTAssertFalse(
+            ScheduledBackupPolicy.isMountBackupDue(
+                schedule: schedule(lastBackupDate: now.addingTimeInterval(-3 * interval)),
+                at: now,
+                lastAttempt: now.addingTimeInterval(-5 * 60)
+            )
+        )
+        // 新盘/无快照历史（lastBackupDate == nil）也视为需要备份
+        XCTAssertTrue(
+            ScheduledBackupPolicy.isMountBackupDue(
+                schedule: schedule(lastBackupDate: nil),
+                at: now,
+                lastAttempt: nil
+            )
+        )
+        // 无快照历史但刚刚尝试过：仍遵守 10 分钟防抖
+        XCTAssertFalse(
+            ScheduledBackupPolicy.isMountBackupDue(
+                schedule: schedule(lastBackupDate: nil),
+                at: now,
+                lastAttempt: now.addingTimeInterval(-60)
+            )
+        )
+    }
+
+    func testShouldBackUpOnMountCombinesEdgeSessionAndDebounce() {
+        let dueSchedule = schedule(lastBackupDate: now.addingTimeInterval(-3_600))
+        XCTAssertTrue(
+            ScheduledBackupPolicy.shouldBackUpOnMount(
+                previousDiskStatus: .ejected,
+                currentDiskStatus: .connected,
+                isStartingBackupByApp: false,
+                schedule: dueSchedule,
+                lastAttempt: nil,
+                now: now,
+                session: pendingSession()
+            )
+        )
+        // 会话已处理：同一挂载会话不再触发
+        var handled = pendingSession()
+        handled.markHandled()
+        XCTAssertFalse(
+            ScheduledBackupPolicy.shouldBackUpOnMount(
+                previousDiskStatus: .ejected,
+                currentDiskStatus: .connected,
+                isStartingBackupByApp: false,
+                schedule: dueSchedule,
+                lastAttempt: nil,
+                now: now,
+                session: handled
+            )
+        )
+        // 会话未开启（例如本应用自挂载后保持挂载）：不触发
+        XCTAssertFalse(
+            ScheduledBackupPolicy.shouldBackUpOnMount(
+                previousDiskStatus: .ejected,
+                currentDiskStatus: .connected,
+                isStartingBackupByApp: false,
+                schedule: dueSchedule,
+                lastAttempt: nil,
+                now: now,
+                session: MountBackupSessionTracker()
+            )
+        )
+        // 系统自动备份关闭：不触发
+        XCTAssertFalse(
+            ScheduledBackupPolicy.shouldBackUpOnMount(
+                previousDiskStatus: .ejected,
+                currentDiskStatus: .connected,
+                isStartingBackupByApp: false,
+                schedule: schedule(isAutomatic: false, lastBackupDate: now.addingTimeInterval(-3_600)),
+                lastAttempt: nil,
+                now: now,
+                session: pendingSession()
+            )
+        )
+        // 10 分钟内刚备份过：不触发
+        XCTAssertFalse(
+            ScheduledBackupPolicy.shouldBackUpOnMount(
+                previousDiskStatus: .ejected,
+                currentDiskStatus: .connected,
+                isStartingBackupByApp: false,
+                schedule: schedule(lastBackupDate: now.addingTimeInterval(-5 * 60)),
+                lastAttempt: nil,
+                now: now,
+                session: pendingSession()
+            )
+        )
     }
 
     // MARK: - 自挂载防重入
@@ -221,7 +337,7 @@ final class V136MountBackupTests: XCTestCase {
                 previousDiskStatus: .ejected,
                 currentDiskStatus: .connected,
                 isStartingBackupByApp: true,
-                isDue: true
+                session: pendingSession()
             )
         )
         XCTAssertFalse(
@@ -229,7 +345,7 @@ final class V136MountBackupTests: XCTestCase {
                 previousDiskStatus: .startingBackup,
                 currentDiskStatus: .ejectFailed,
                 isStartingBackupByApp: true,
-                isDue: true
+                session: pendingSession()
             )
         )
     }
@@ -257,7 +373,7 @@ final class V136MountBackupTests: XCTestCase {
         XCTAssertEqual(ScheduledBackupPolicy.Trigger.mount.logName, "mount")
     }
 
-    // MARK: - 限流与每日一次节奏
+    // MARK: - 24h 定时兜底与限流
 
     func testDueRequiresAutomaticAndLastBackupDate() {
         XCTAssertTrue(
@@ -319,41 +435,59 @@ final class V136MountBackupTests: XCTestCase {
         )
     }
 
-    func testMultipleMountEdgesInOneIntervalTriggerOnlyOnce() {
+    func testEachMountSessionTriggersOnceWithinDebounceWindow() {
+        // 模拟多次插拔（每次都是新的挂载会话）：10 分钟防抖内只触发一次，满 10 分钟后再次挂载可触发第二次。
         let sched = schedule(lastBackupDate: now.addingTimeInterval(-2 * interval))
         var lastAttempt: Date?
-        var triggered = 0
-
-        // 模拟一天内多次插拔与 refresh：每次挂载边沿先检查 toDetermine 再记录尝试时刻。
-        for minute in 0..<10 {
+        var triggeredMinutes: [Int] = []
+        for minute in 0...11 {
             let at = now.addingTimeInterval(Double(minute) * 60)
-            let isDue = ScheduledBackupPolicy.isDue(schedule: sched, at: at, lastAttempt: lastAttempt)
-            let shouldStart = ScheduledBackupPolicy.shouldCheckOnMount(
+            var session = MountBackupSessionTracker()
+            session.openSession()
+            let shouldStart = ScheduledBackupPolicy.shouldBackUpOnMount(
                 previousDiskStatus: .ejected,
                 currentDiskStatus: .connected,
                 isStartingBackupByApp: false,
-                isDue: isDue
+                schedule: sched,
+                lastAttempt: lastAttempt,
+                now: at,
+                session: session
             )
             if shouldStart {
-                triggered += 1
+                triggeredMinutes.append(minute)
                 lastAttempt = at
+                session.markHandled()
             }
         }
-        XCTAssertEqual(triggered, 1)
+        XCTAssertEqual(triggeredMinutes, [0, 10])
     }
 
     func testKeepMountedAfterBackupDoesNotLoop() {
-        // 备份完成后 lastBackupDate 更新为当前时刻；即使盘保持挂载且反复 refresh 产生不了边沿，
-        // 也不应该再次触发。
+        // 备份完成（lastBackupDate 更新为当前时刻）且设置了「备份后保持挂载」：
+        // 同一会话已处理，不再由挂载边沿触发；24h 定时兜底在间隔内也不触发。
         let sched = schedule(lastBackupDate: now)
-        let isDue = ScheduledBackupPolicy.isDue(schedule: sched, at: now, lastAttempt: nil)
-        XCTAssertFalse(isDue)
+        var session = pendingSession()
+        session.markHandled()
         XCTAssertFalse(
-            ScheduledBackupPolicy.shouldCheckOnMount(
+            ScheduledBackupPolicy.shouldBackUpOnMount(
                 previousDiskStatus: .ejected,
                 currentDiskStatus: .connected,
                 isStartingBackupByApp: false,
-                isDue: isDue
+                schedule: sched,
+                lastAttempt: now,
+                now: now,
+                session: session
+            )
+        )
+        XCTAssertFalse(
+            ScheduledBackupPolicy.isDue(schedule: sched, at: now, lastAttempt: now)
+        )
+        // 盘持续挂载超过 24h 后，定时兜底仍会再次发起
+        XCTAssertTrue(
+            ScheduledBackupPolicy.isDue(
+                schedule: sched,
+                at: now.addingTimeInterval(interval),
+                lastAttempt: now
             )
         )
     }
@@ -362,17 +496,25 @@ final class V136MountBackupTests: XCTestCase {
 
     func testExhaustiveMountEdgeTruthTable() {
         let statuses = allStatuses.map(\.status)
+        var pending = MountBackupSessionTracker()
+        pending.openSession()
+        var handled = pending
+        handled.markHandled()
+        let inactive = MountBackupSessionTracker()
+        let sessions: [(MountBackupSessionTracker, Bool)] = [
+            (pending, true), (handled, false), (inactive, false),
+        ]
         for previous in statuses {
             for current in statuses {
                 for isStartingBackupByApp in [false, true] {
-                    for isDue in [false, true] {
+                    for (session, sessionPending) in sessions {
                         let actual = ScheduledBackupPolicy.shouldCheckOnMount(
                             previousDiskStatus: previous,
                             currentDiskStatus: current,
                             isStartingBackupByApp: isStartingBackupByApp,
-                            isDue: isDue
+                            session: session
                         )
-                        let expected = isDue
+                        let expected = sessionPending
                             && !isStartingBackupByApp
                             && ScheduledBackupPolicy.canCheckSchedule(current)
                             && !ScheduledBackupPolicy.isMounted(previous)
@@ -380,7 +522,7 @@ final class V136MountBackupTests: XCTestCase {
                         XCTAssertEqual(
                             actual,
                             expected,
-                            "\(previous) -> \(current), byApp=\(isStartingBackupByApp), due=\(isDue)"
+                            "\(previous) -> \(current), byApp=\(isStartingBackupByApp), pending=\(sessionPending)"
                         )
                     }
                 }
@@ -433,23 +575,23 @@ final class V136MountBackupTests: XCTestCase {
     }
 
     func testManualUnlockMountIsNotTreatedAsExternalEdge() {
-        // 手动解锁 / 进入 Time Machine / 口令补录期间 appBackupFlowDepth > 0，
+        // 手动解锁 / 进入 Time Machine / 口令补录期间 depth > 0，
         // 即使到点也不得把自挂载识别为外部挂载边沿。
         XCTAssertFalse(
             ScheduledBackupPolicy.shouldCheckOnMount(
                 previousDiskStatus: .ejected,
                 currentDiskStatus: .connected,
                 isStartingBackupByApp: true,
-                isDue: true
+                session: pendingSession()
             )
         )
-        // 外部盘物理插入（depth == 0）仍按原契约立即检查
+        // 外部盘物理插入（depth == 0）仍按新规则立即检查
         XCTAssertTrue(
             ScheduledBackupPolicy.shouldCheckOnMount(
                 previousDiskStatus: .ejected,
                 currentDiskStatus: .connected,
                 isStartingBackupByApp: false,
-                isDue: true
+                session: pendingSession()
             )
         )
     }
